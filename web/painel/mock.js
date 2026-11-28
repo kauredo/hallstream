@@ -634,9 +634,9 @@
       yt.use = 'own'; yt.client_id = b.client_id; yt.has_secret = yt.has_secret || !!b.client_secret; yt.configured = !!(yt.client_id && yt.has_secret); return reply(200, yt);
     }
     if (p === '/api/youtube/connect') {
-      yt.connecting = true;
+      yt.connecting = true; window.mockYtConnect = b;
       setTimeout(function () { Object.assign(yt, { connecting: false, connected: true, expired: false, stream_ready: true, client: yt.use, channel: { id: 'UC1', title: 'Clube Exemplo · Basquetebol', thumbnail: avatar } }); }, 1500);
-      return reply(200, { auth_url: 'about:blank' });
+      return reply(200, { auth_url: 'https://accounts.google.com/o/oauth2/auth?mock=1' });
     }
     if (p === '/api/youtube/disconnect') { Object.assign(yt, { connected: false, expired: false, client: '', channel: null, stream_ready: false }); return reply(200, yt); }
     if (p === '/api/youtube/thumbnail') {

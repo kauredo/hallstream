@@ -296,7 +296,11 @@ func (s *Server) ytSetClient(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) ytConnect(w http.ResponseWriter, r *http.Request) {
-	if !decode(w, r, &struct{}{}) || !pcOnly(w, r) {
+	// open: the panel couldn't open a tab (the app's own window).
+	var body struct {
+		Open bool `json:"open"`
+	}
+	if !decode(w, r, &body) || !pcOnly(w, r) {
 		return
 	}
 	s.ytMu.Lock()
@@ -329,6 +333,9 @@ func (s *Server) ytConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	s.ytLogin, s.ytLoginWith, s.ytErr = l, use, ""
 	s.ytMu.Unlock()
+	if body.Open && s.OpenBrowser != nil {
+		s.OpenBrowser(l.URL)
+	}
 	reply(w, map[string]string{"auth_url": l.URL})
 }
 

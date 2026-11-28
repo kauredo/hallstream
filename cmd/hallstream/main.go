@@ -336,6 +336,7 @@ func main() {
 	srv.Port = port
 	panel := fmt.Sprintf("http://127.0.0.1:%d/painel", port)
 	srv.ShowPanel = func() { openPanel(panel) }
+	srv.OpenBrowser = openBrowser
 	go func() {
 		hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
 		if err := hs.Serve(l); err != nil {

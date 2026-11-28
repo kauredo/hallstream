@@ -2562,7 +2562,8 @@
         (y.builtin ? '<button class="btn quiet" type="button" data-act="yt-builtin">' + t('painel.yt.usar_hallstream') + '</button>' : '') +
         '<span class="msg" id="ytMsg" role="status"></span></div>';
     }
-    if (y.connecting) html += '<p class="hint" style="margin-top:8px">' + t('painel.yt.a_espera') + '</p>';
+    if (y.connecting) html += '<p class="hint" style="margin-top:8px">' + t('painel.yt.a_espera') +
+      (S.ytAuth ? ' <a href="' + esc(S.ytAuth) + '" target="_blank" rel="noopener">' + t('painel.yt.abrir') + '</a>' : '') + '</p>';
     else if (y.error) html += '<p class="msg err" style="margin-top:8px">' + esc(y.error) + '</p>';
     if (!ytOwnShown()) {
       html += '<div class="row" style="margin-top:12px"><button class="btn quiet" type="button" data-act="yt-own">' + t('painel.yt.usar_proprio') + '</button></div>';
@@ -2581,6 +2582,7 @@
   function loadYt() {
     return api('GET', '/api/youtube').then(function (y) {
       S.yt = y; if (S.status) S.status.youtube = y;
+      if (!y || !y.connecting) S.ytAuth = '';
       renderYtSetup(); renderChips(); refreshInicio();
       clearTimeout(S.ytTimer);
       // After the login the program still reads the channel and sets up OBS.
@@ -2614,15 +2616,16 @@
           }, function (err) { b.disabled = false; say('err', err.message); });
       } else if (b.dataset.act === 'yt-connect') {
         // Opened now, while the click counts, so the browser doesn't block it.
+        // No tab (the app's own window, or a blocked popup): the program opens it.
         var win = window.open('', '_blank');
         b.disabled = true; say('', t('painel.yt.a_abrir'));
-        api('POST', '/api/youtube/connect', {}).then(function (r) {
+        var n = S.ytSeq = (S.ytSeq || 0) + 1;
+        S.ytAuth = '';
+        api('POST', '/api/youtube/connect', { open: !win }).then(function (r) {
           if (win) win.location.href = r.auth_url;
-          else say('', '');
+          else { say('', ''); if (n === S.ytSeq) S.ytAuth = r.auth_url; }
           S.ytWas = true;
-          return loadYt().then(function () {
-            if (!win) { var m = $('#ytMsg'); if (m) m.innerHTML = '<a href="' + esc(r.auth_url) + '" target="_blank" rel="noopener">' + t('painel.yt.abrir') + '</a>'; }
-          });
+          return loadYt();
         }, function (err) { if (win) win.close(); b.disabled = false; say('err', err.message); });
       } else if (b.dataset.act === 'yt-disconnect') {
         confirmBox(t('painel.yt.desligar_pergunta'), '<p>' + t('painel.yt.desligar_texto') + '</p>' +

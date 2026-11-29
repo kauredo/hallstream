@@ -513,6 +513,24 @@ func TestYouTubeHistory(t *testing.T) {
 	}
 }
 
+// A test stream before any game is picked has no escalão; the panel maps
+// both lists, so they are [] and never null.
+func TestYouTubeHistoryEmptyLists(t *testing.T) {
+	s, _, _ := ytSetup(t)
+	s.ytMu.Lock()
+	s.ytRecs = []ytRecord{{BroadcastID: "t1", Title: "Teste · Casa vs Fora", Date: "2026-11-29T21:34:48Z", Privacy: "private", Test: true}}
+	s.ytMu.Unlock()
+	var h map[string]json.RawMessage
+	call(t, s, "GET", "/api/youtube/history", nil, &h)
+	if string(h["escaloes"]) != "[]" || string(h["seasons"]) != `["2026/27"]` {
+		t.Errorf("escaloes %s, seasons %s", h["escaloes"], h["seasons"])
+	}
+	call(t, s, "GET", "/api/youtube/history?season=1999%2F00", nil, &h)
+	if string(h["items"]) != "[]" {
+		t.Errorf("items %s", h["items"])
+	}
+}
+
 func TestYouTubeRefreshFails(t *testing.T) {
 	s, f, o := ytSetup(t)
 	f.set(func(f *fakeYT) { f.refreshFail = true })

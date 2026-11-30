@@ -645,6 +645,37 @@ func expiredLogin(s *Server, client, use string) {
 	s.ytMu.Unlock()
 }
 
+func TestYouTubeConnectOpensTheBrowser(t *testing.T) {
+	s := newServer(t)
+	var mu sync.Mutex
+	var opened []string
+	s.OpenBrowser = func(url string) { mu.Lock(); opened = append(opened, url); mu.Unlock() }
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(opened) }
+	var c map[string]string
+	if code := call(t, s, "POST", "/api/youtube/connect", map[string]any{"open": true}, &c); code != 400 || count() != 0 {
+		t.Fatalf("no client: %d, opened %v", code, opened)
+	}
+	s.YouTubeBuiltIn = hallstreamClient
+	req := httptest.NewRequest("POST", "/api/youtube/connect", strings.NewReader(`{"open":true}`))
+	req.RemoteAddr = "192.168.1.20:5000"
+	w := httptest.NewRecorder()
+	s.ytConnect(w, req)
+	if w.Code != 403 || count() != 0 {
+		t.Fatalf("from a phone: %d, opened %v", w.Code, opened)
+	}
+	if code := call(t, s, "POST", "/api/youtube/connect", map[string]any{}, &c); code != 200 || count() != 0 {
+		t.Fatalf("without open: %d, opened %v", code, opened)
+	}
+	if code := call(t, s, "POST", "/api/youtube/connect", map[string]any{"open": true}, &c); code != 200 || count() != 1 || opened[0] != c["auth_url"] ||
+		!strings.Contains(opened[0], "client_id=hallstream.apps.googleusercontent.com") {
+		t.Fatalf("with open: %d, opened %v, auth_url %q", code, opened, c["auth_url"])
+	}
+	s.OpenBrowser = nil
+	if code := call(t, s, "POST", "/api/youtube/connect", map[string]any{"open": true}, &c); code != 200 {
+		t.Fatalf("with open and no browser: %d", code)
+	}
+}
+
 func TestYouTubeBuiltInClient(t *testing.T) {
 	f := newFakeYT(t)
 	s := newServer(t)

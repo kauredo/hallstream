@@ -73,6 +73,9 @@ type Server struct {
 	// ShowPanel brings up the panel on this PC, for a second copy started
 	// while this one runs; nil answers 501.
 	ShowPanel func()
+	// OpenBrowser opens a page in the default browser, for a panel inside
+	// the app's own window, which can't open a tab; nil opens nothing.
+	OpenBrowser func(url string)
 	// UpdateURL is where RunUpdates asks for the newest release; "" is GitHub.
 	UpdateURL string
 	// Restart starts the program an update put at target and closes this

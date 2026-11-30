@@ -1017,8 +1017,7 @@ func (s *Server) ytHistory(w http.ResponseWriter, r *http.Request) {
 	s.ytMu.Unlock()
 
 	escalao, seas := q.Get("escalao"), q.Get("season")
-	var groups, seasons []string
-	out := []ytRecord{}
+	groups, seasons, out := []string{}, []string{}, []ytRecord{}
 	for _, it := range items {
 		g := it.Escalao
 		if it.External {

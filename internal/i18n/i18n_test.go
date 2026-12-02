@@ -132,8 +132,8 @@ func TestOtherLanguagesHaveTheSameKeys(t *testing.T) {
 	}
 }
 
-// source is a file the key scan reads: every .go file, and the .js and
-// .html under web/.
+// source is a file the key scan reads: every .go file, and the .js, .html
+// and .css under web/.
 type source struct {
 	path string // slash-separated, from the repository root
 	text string
@@ -156,7 +156,7 @@ func sources(t *testing.T) []source {
 			return nil
 		}
 		ext := filepath.Ext(p)
-		if ext == ".go" || strings.HasPrefix(rel, "web/") && (ext == ".js" || ext == ".html") {
+		if ext == ".go" || strings.HasPrefix(rel, "web/") && (ext == ".js" || ext == ".html" || ext == ".css") {
 			b, err := os.ReadFile(p)
 			if err != nil {
 				return err
@@ -250,6 +250,9 @@ var notCopy = map[string]string{
 	"AÉÇÁ0º": "glyphs miniatura.js asks the browser to load the fonts for",
 }
 
+// cssContent finds the text a stylesheet draws: content: "…" or '…'.
+var cssContent = regexp.MustCompile(`content:\s*(?:"([^"]*)"|'([^']*)')`)
+
 // mockFiles stand in for the server and its data, like the fixtures.
 var mockFiles = map[string]bool{"web/painel/mock.js": true}
 
@@ -280,6 +283,18 @@ func TestNoCopyLeftInCode(t *testing.T) {
 			jsStrings(s.text, func(line int, lit string) { check(p, line, lit) })
 		case strings.HasSuffix(p, ".html") && (strings.HasPrefix(p, "web/painel/") || strings.HasPrefix(p, "web/overlay/") || strings.HasPrefix(p, "web/marcar/")) && strings.Count(p, "/") == 2:
 			htmlText(s.text, func(line int, txt string) { check(p, line, txt) })
+		case strings.HasSuffix(p, ".css"):
+			// Text a stylesheet draws never changes with the language, so any word
+			// in it is copy, Portuguese-looking or not.
+			for _, m := range cssContent.FindAllStringSubmatchIndex(s.text, -1) {
+				a, b := m[2], m[3]
+				if a < 0 {
+					a, b = m[4], m[5]
+				}
+				if txt := s.text[a:b]; asciiLetter.MatchString(txt) || looksPortuguese.MatchString(txt) {
+					t.Errorf("%s:%d: content %q is copy; set it from web/i18n/pt.json (attr())", p, 1+strings.Count(s.text[:m[0]], "\n"), txt)
+				}
+			}
 		}
 	}
 }

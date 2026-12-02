@@ -855,7 +855,7 @@
       '<div class="card"><h2>' + t('painel.ecras.no_ecra') + '</h2>' +
       '<div class="screens" id="screens">' + SCREENS.map(function (s) {
         return '<button class="scr' + (s.id === 'nada' ? ' nada' : '') + '" data-screen="' + s.id + '" aria-pressed="false">' +
-          '<span class="scr-pv" aria-hidden="true"><svg viewBox="0 0 160 90">' + PV_COURT + (PV[s.id] || '') + '</svg></span>' +
+          '<span class="scr-pv" aria-hidden="true" data-no-ar="' + esc(t('painel.ecras.no_ar')) + '"><svg viewBox="0 0 160 90">' + PV_COURT + (PV[s.id] || '') + '</svg></span>' +
           '<span class="scr-nome">' + esc(s.label) + '</span><small>' + esc(s.hint) + '</small></button>';
       }).join('') + '</div>' +
       '<div class="row" style="margin-top:14px;align-items:center">' +
@@ -1771,7 +1771,7 @@
       }
       if (!g.fpb_team_id || S.fpbTeams) {
         html += (g.fpb_team_id ? '<hr style="border:0;border-top:1px solid var(--line-soft);margin:16px 0">' : '<p class="hint">' + t('painel.plantel.ligue_fpb') + '</p>') +
-          '<form class="row" id="pFpbSearch"><label class="field grow"><span>' + t('painel.plantel.procurar_equipa') + '</span><input type="search" id="pFpbName" value="Casa"></label>' +
+          '<form class="row" id="pFpbSearch"><label class="field grow"><span>' + t('painel.plantel.procurar_equipa') + '</span><input type="search" id="pFpbName" value="' + esc((S.settings && S.settings.club_search) || '') + '" placeholder="' + esc(t('painel.clube.nome_fpb_ex')) + '"></label>' +
           '<button class="btn dark" type="submit">' + t('painel.procurar') + '</button><span class="msg"></span></form>';
         if (S.fpbTeams) {
           html += '<div class="stack" style="margin-top:12px">' + (S.fpbTeams.length ? S.fpbTeams.map(function (tx, i) {

@@ -630,7 +630,22 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if old.Lang != set.Lang {
+		name, short := i18n.T("jogo.casa"), i18n.T("jogo.casa_sigla")
 		i18n.SetLang(set.Lang)
+		if set.Club.Name == name && set.Club.Short == short {
+			// A club not named yet takes the stand-in name of the new language.
+			renamed, err := s.Store.UpdateSettings(func(cur *store.Settings) {
+				if cur.Club.Name == name && cur.Club.Short == short {
+					cur.Club.Name, cur.Club.Short = i18n.T("jogo.casa"), i18n.T("jogo.casa_sigla")
+				}
+			})
+			if err != nil {
+				s.Log(err.Error())
+			} else {
+				set = renamed
+			}
+		}
+		s.refreshNextInBackground() // its note is kept in words, and it redraws the game
 	}
 	if old.AutoScreens != set.AutoScreens {
 		s.State.SetScreen("", set.AutoScreens)

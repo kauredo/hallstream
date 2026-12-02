@@ -387,7 +387,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 1px; }
 .scr small { display: block; font-size: 14px; line-height: 1.25; color: var(--tinta-2); }
 .scr[aria-pressed="true"] .scr-pv { outline: 3px solid var(--lampada); outline-offset: 2px; }
 .scr[aria-pressed="true"] .scr-pv::after {
-  content: "No ar"; position: absolute; right: 4px; bottom: 4px;
+  content: attr(data-no-ar); position: absolute; right: 4px; bottom: 4px;
   padding: 4px 6px 3px; border-radius: var(--raio);
   background: var(--lampada-funda); color: var(--soalho-claro);
   font-weight: 800; font-size: 12px; line-height: 1;

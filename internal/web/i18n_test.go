@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kauredo/hallstream/internal/i18n"
+	"github.com/kauredo/hallstream/internal/store"
 	assets "github.com/kauredo/hallstream/web"
 )
 
@@ -84,4 +85,51 @@ func TestSettingsLang(t *testing.T) {
 	if got := screenError(); !strings.Contains(got, "Unknown screen") {
 		t.Errorf("error with lang en: %s", got)
 	}
+}
+
+// A club still named by the program takes the new language's stand-in name;
+// a name the club typed stays.
+func TestLangRenamesStandInClub(t *testing.T) {
+	s := newServer(t)
+	t.Cleanup(func() { i18n.SetLang(i18n.Default) })
+	lang := func(l string) store.Club {
+		t.Helper()
+		set := s.Store.Settings()
+		set.Lang = l
+		var got store.Settings
+		call(t, s, "PUT", "/api/settings", set, &got)
+		if got.Club != s.Store.Settings().Club {
+			t.Errorf("reply club %+v, saved %+v", got.Club, s.Store.Settings().Club)
+		}
+		return got.Club
+	}
+	if c := s.Store.Settings().Club; c.Name != "CASA" || c.Short != "CAS" {
+		t.Fatalf("default club %q %q", c.Name, c.Short)
+	}
+	if c := lang("en"); c.Name != "HOME" || c.Short != "HOM" {
+		t.Errorf("in English: %q %q", c.Name, c.Short)
+	}
+	if c := lang("pt"); c.Name != "CASA" || c.Short != "CAS" {
+		t.Errorf("back in Portuguese: %q %q", c.Name, c.Short)
+	}
+	set := s.Store.Settings()
+	set.Club.Name, set.Club.Short = "ATLÉTICO", "ATL"
+	call(t, s, "PUT", "/api/settings", set, nil)
+	if c := lang("en"); c.Name != "ATLÉTICO" || c.Short != "ATL" {
+		t.Errorf("a typed name changed: %q %q", c.Name, c.Short)
+	}
+}
+
+// The server keeps the next-game note in words, so a new language writes it again.
+func TestLangRewritesNextNote(t *testing.T) {
+	s := newServer(t)
+	t.Cleanup(func() { i18n.SetLang(i18n.Default) })
+	s.RefreshNext()
+	if note := s.State.Snapshot().Game.NextNote; !strings.Contains(note, "escalão") {
+		t.Fatalf("note in pt: %q", note)
+	}
+	set := s.Store.Settings()
+	set.Lang = "en"
+	call(t, s, "PUT", "/api/settings", set, nil)
+	eventually(t, func() bool { return strings.Contains(s.State.Snapshot().Game.NextNote, "age group") }, "the note in English")
 }

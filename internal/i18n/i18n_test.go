@@ -7,6 +7,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -127,6 +128,62 @@ func TestOtherLanguagesHaveTheSameKeys(t *testing.T) {
 		for _, k := range got {
 			if _, found := slices.BinarySearch(want, k); !found {
 				t.Errorf("%s has %q, which pt.json does not", filepath.Base(f), k)
+			}
+		}
+	}
+}
+
+// markupTag is a tag with its attribute values blanked: a translation may point
+// a link elsewhere (painel.camaras.guia links the English guide), but never add
+// a tag or an attribute such as onclick or style.
+var (
+	markupTag = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
+	attrValue = regexp.MustCompile(`="[^"]*"|='[^']*'`)
+)
+
+func tags(s string) map[string]int {
+	m := map[string]int{}
+	for _, tag := range markupTag.FindAllString(s, -1) {
+		m[attrValue.ReplaceAllString(tag, "=")]++
+	}
+	return m
+}
+
+func placeholders(s string) map[string]int {
+	m := map[string]int{}
+	for _, p := range placeholder.FindAllString(s, -1) {
+		m[p]++
+	}
+	return m
+}
+
+// A translation that drops a {placeholder} shows the raw braces on air, and one
+// that drops a tag breaks the markup data-i18n-html writes.
+func TestOtherLanguagesKeepPlaceholdersAndTags(t *testing.T) {
+	want, err := load(Default)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(root, "web/i18n/*.json"))
+	for _, f := range files {
+		code := strings.TrimSuffix(filepath.Base(f), ".json")
+		if code == Default {
+			continue
+		}
+		got, err := load(code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, pt := range want {
+			s, ok := got[k]
+			if !ok {
+				continue // TestOtherLanguagesHaveTheSameKeys reports it
+			}
+			if !maps.Equal(placeholders(pt), placeholders(s)) {
+				t.Errorf("%s.json %q: placeholders differ from pt.json", code, k)
+			}
+			if !maps.Equal(tags(pt), tags(s)) {
+				t.Errorf("%s.json %q: HTML tags or attributes differ from pt.json", code, k)
 			}
 		}
 	}

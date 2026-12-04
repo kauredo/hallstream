@@ -11,6 +11,20 @@ import (
 	assets "github.com/kauredo/hallstream/web"
 )
 
+// A language switch renames a club still called by the stand-in name to the new
+// language's (handleSettings), so that name must pass checkClub, or the next
+// save of Definições fails.
+func TestStandInClubFitsEveryLanguage(t *testing.T) {
+	defer i18n.SetLang(i18n.Default)
+	for _, l := range i18n.Languages() {
+		i18n.SetLang(l.Code)
+		c := store.Club{Name: i18n.T("jogo.casa"), Short: i18n.T("jogo.casa_sigla"), Primary: "#2F4B7C", Secondary: "#1C1A17", Sport: "basketball", Country: "PT"}
+		if err := checkClub(&c); err != nil {
+			t.Errorf("%s: stand-in club %q/%q: %v", l.Code, c.Name, c.Short, err)
+		}
+	}
+}
+
 func TestWordsScript(t *testing.T) {
 	s := newServerFiles(t, assets.FS)
 	req := httptest.NewRequest("GET", "/i18n.js", nil)

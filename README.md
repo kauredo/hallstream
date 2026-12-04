@@ -2,7 +2,7 @@
 
 A free tool for amateur clubs that stream their games. Hallstream reads the score from the hall's scoreboard console and puts it on the stream as broadcast graphics. It also sets up OBS and YouTube, so a volunteer can run a game-day stream from one laptop.
 
-> Hallstream is early. It scores **basketball, futsal, handball, volleyball and soccer**. The phone scorer works for all five. A **Stramatel** console and its Stream Box over Bluetooth is tested on basketball only. Futsal, handball, volleyball and soccer on the console are untested until someone records a real game, so if you have a console and a game to spare, please record one. Its interface is in **European Portuguese** and **English**. A **Daktronics All Sport 5000** or **Bodet Scorepad** on a serial cable is read from the manuals and untested on a real console. Fair-Play and other consoles are on the [roadmap](docs/ROADMAP.md).
+> Hallstream is early. It scores **basketball, futsal, handball, volleyball and soccer**. The phone scorer works for all five. A **Stramatel** console and its Stream Box over Bluetooth is tested on basketball only. Futsal, handball, volleyball and soccer on the console are untested until someone records a real game, so if you have a console and a game to spare, please record one. Its interface is in **European Portuguese**, **English**, Spanish, French, German, Italian, Slovenian, Serbian, Lithuanian, Turkish and Greek. The last nine are machine translations, so corrections from native speakers are welcome. A **Daktronics All Sport 5000** or **Bodet Scorepad** on a serial cable is read from the manuals and untested on a real console. Fair-Play and other consoles are on the [roadmap](docs/ROADMAP.md).
 
 ## What it does
 

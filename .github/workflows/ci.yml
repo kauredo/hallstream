@@ -3,7 +3,22 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'plans/**'
+      - 'worker/**'
+      - 'brand/**'
+      - 'LEIA-ME.txt'
+      - 'READ-ME.txt'
+      - 'LICENSE'
+  # No paths-ignore on pull requests: test and macos are required checks, and
+  # a skipped workflow would leave a docs-only pull request waiting on them.
   pull_request:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -13,6 +28,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
       - run: go vet ./...
       - run: GOOS=windows go vet ./...
       # The overlay tests skip on a machine with no Chrome. The runner image
@@ -35,9 +51,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
       - run: go vet ./...
-      - run: go test ./...
-      - run: go build -o /dev/null ./cmd/hallstream
+      # Headless Chrome overlay/panel DOM tests already run in the Linux job;
+      # run every Go package test on macOS (including darwin cgo/desktop/obsapp).
+      - env:
+          HALLSTREAM_SKIP_CHROME: "1"
+        run: go test ./...
       # The Mac app is universal and starts on macOS 13.
       - run: MACOSX_DEPLOYMENT_TARGET=13.0 CGO_ENABLED=1 GOARCH=amd64 go build -o /dev/null ./cmd/hallstream
       - run: MACOSX_DEPLOYMENT_TARGET=13.0 CGO_ENABLED=1 GOARCH=arm64 go build -o /dev/null ./cmd/hallstream

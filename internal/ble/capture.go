@@ -215,9 +215,15 @@ func (r *Recorder) Offer(f []byte) {
 	if s == nil {
 		return
 	}
-	line := fmt.Sprintf("%d %s\n", time.Since(s.started).Milliseconds(), hex.EncodeToString(f))
+	buf := make([]byte, 0, 22+len(f)*2)
+	buf = strconv.AppendInt(buf, time.Since(s.started).Milliseconds(), 10)
+	buf = append(buf, ' ')
+	pos := len(buf)
+	buf = buf[:pos+len(f)*2]
+	hex.Encode(buf[pos:], f)
+	buf = append(buf, '\n')
 	select {
-	case s.ch <- []byte(line):
+	case s.ch <- buf:
 	default:
 		s.dropped.Add(1)
 	}

@@ -5,12 +5,10 @@ package state
 
 import (
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/kauredo/hallstream/internal/i18n"
 	"github.com/kauredo/hallstream/internal/sport"
@@ -378,6 +376,10 @@ type Machine struct {
 	lastTenths int
 
 	demoStop chan struct{}
+
+	// Cached JSON encoding of snapshot(), invalidated on any state change.
+	gen        uint64
+	cachedJSON []byte
 }
 
 // New returns a machine using now as its clock (time.Now outside tests).
@@ -423,6 +425,8 @@ func (m *Machine) Subscribe() (<-chan struct{}, func()) {
 
 // changed must be called with the lock held.
 func (m *Machine) changed() {
+	m.gen++
+	m.cachedJSON = nil
 	m.emit()
 	for ch := range m.subs {
 		select {
@@ -591,10 +595,17 @@ func (m *Machine) snapshot() State {
 }
 
 func cut(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
+	if len(s) <= n {
 		return s
 	}
-	return string([]rune(s)[:n])
+	count := 0
+	for i := range s {
+		if count == n {
+			return s[:i]
+		}
+		count++
+	}
+	return s
 }
 
 func tidy(t Team, max int) Team {
@@ -609,8 +620,24 @@ func tidy(t Team, max int) Team {
 	return t
 }
 
+// JSON returns the marshaled snapshot of the current state. Callers must not
+// modify the returned slice.
 func (m *Machine) JSON() []byte {
-	b, _ := json.Marshal(m.Snapshot())
+	m.mu.Lock()
+	if m.cachedJSON != nil {
+		b := m.cachedJSON
+		m.mu.Unlock()
+		return b
+	}
+	gen := m.gen
+	snap := m.snapshot()
+	m.mu.Unlock()
+	b, _ := json.Marshal(snap)
+	m.mu.Lock()
+	if m.gen == gen {
+		m.cachedJSON = b
+	}
+	m.mu.Unlock()
 	return b
 }
 
@@ -716,6 +743,9 @@ func (m *Machine) switchTo(name string) {
 		m.s.Promo.Clip = nil
 	}
 	m.s.Screen.Current, m.s.Screen.Since, m.autoSwitch = name, m.now().UTC(), false
+	// Callers such as Tick's checkFinal may switch without calling changed().
+	m.gen++
+	m.cachedJSON = nil
 }
 
 // ShowPromo puts a clip on the promo screen, remembering the screen to go back to.
@@ -854,6 +884,8 @@ func (m *Machine) RestoreSets(ss []SetScore) {
 func (m *Machine) Prime(l Live) {
 	m.mu.Lock()
 	m.s.Live = l
+	m.gen++
+	m.cachedJSON = nil
 	m.seen = m.seenNow()
 	m.toldSusp.prime(highestID(l.Suspensions, suspID))
 	m.toldCards.prime(highestID(l.Cards, cardID))
@@ -904,6 +936,9 @@ const MaxLiveList = 100
 // decodeList reads a JSON list out of a frame's value, keeping up to limit entries
 // whose team is home or away. A value that is not JSON reads as none.
 func decodeList[T any](raw string, team func(T) string, limit int) []T {
+	if raw == "" {
+		return nil
+	}
 	var list, out []T
 	if json.Unmarshal([]byte(raw), &list) != nil {
 		return nil
@@ -955,11 +990,24 @@ func (m *Machine) ApplyConsole(v map[string]string) {
 	if m.s.Input != "manual" {
 		m.s.Box.Connected = true
 	}
-	if v["box_type"] != "" {
-		m.s.Box.BoxType = v["box_type"]
+	if bt := v["box_type"]; bt != "" {
+		m.s.Box.BoxType = bt
 	}
+	if m.s.Demo {
+		m.gen++
+		m.cachedJSON = nil
+		m.mu.Unlock()
+		return
+	}
+	recorded := m.setLive(l)
+	m.changed()
+	var snap State
+	if recorded && m.OnPeriods != nil {
+		snap = m.snapshot()
+	}
+	save := m.recordedSaver(recorded)
 	m.mu.Unlock()
-	m.update(l, false)
+	m.recorded(recorded, snap, save)
 }
 
 // parseSets reads the phone scorer's finished sets, "25-20h,18-25a": home-away
@@ -1007,7 +1055,10 @@ func (m *Machine) update(l Live, fromDemo bool) {
 	}
 	recorded := m.setLive(l)
 	m.changed()
-	snap := m.snapshot()
+	var snap State
+	if recorded && m.OnPeriods != nil {
+		snap = m.snapshot()
+	}
 	save := m.recordedSaver(recorded)
 	m.mu.Unlock()
 	m.recorded(recorded, snap, save)
@@ -1257,10 +1308,38 @@ func (m *Machine) Tick() {
 	if changed || recorded {
 		m.changed()
 	}
-	snap := m.snapshot()
+	var snap State
+	if recorded && m.OnPeriods != nil {
+		snap = m.snapshot()
+	}
 	save := m.recordedSaver(recorded)
 	m.mu.Unlock()
 	m.recorded(recorded, snap, save)
+}
+
+func formatMMSS(s int) string {
+	mm, ss := s/60, s%60
+	if mm >= 0 && mm < 100 && ss >= 0 {
+		var buf [5]byte
+		buf[0] = byte('0' + mm/10)
+		buf[1] = byte('0' + mm%10)
+		buf[2] = ':'
+		buf[3] = byte('0' + ss/10)
+		buf[4] = byte('0' + ss%10)
+		return string(buf[:])
+	}
+	var buf [16]byte
+	out := buf[:0]
+	if mm < 10 && mm >= 0 {
+		out = append(out, '0')
+	}
+	out = strconv.AppendInt(out, int64(mm), 10)
+	out = append(out, ':')
+	if ss < 10 && ss >= 0 {
+		out = append(out, '0')
+	}
+	out = strconv.AppendInt(out, int64(ss), 10)
+	return string(out)
 }
 
 // ClockText formats tenths the way the box does: "MM:SS", or "S.T" under a
@@ -1268,17 +1347,34 @@ func (m *Machine) Tick() {
 // 9:59.5 left is "10:00".
 func ClockText(t int) string {
 	if t >= 600 {
-		s := (t + 9) / 10
-		return fmt.Sprintf("%02d:%02d", s/60, s%60)
+		return formatMMSS((t + 9) / 10)
 	}
-	return fmt.Sprintf("%d.%d", t/10, t%10)
+	if t >= 0 {
+		sec, tenth := t/10, t%10
+		var buf [4]byte
+		if sec >= 10 {
+			buf[0] = byte('0' + sec/10)
+			buf[1] = byte('0' + sec%10)
+			buf[2] = '.'
+			buf[3] = byte('0' + tenth)
+			return string(buf[:4])
+		}
+		buf[0] = byte('0' + sec)
+		buf[1] = '.'
+		buf[2] = byte('0' + tenth)
+		return string(buf[:3])
+	}
+	var buf [16]byte
+	out := strconv.AppendInt(buf[:0], int64(t/10), 10)
+	out = append(out, '.')
+	out = strconv.AppendInt(out, int64(t%10), 10)
+	return string(out)
 }
 
 // ClockTextUp formats the tenths of a clock counting up: the whole seconds
 // played, always "MM:SS" ("00:12", "30:00", "59:59").
 func ClockTextUp(t int) string {
-	s := max(t, 0) / 10
-	return fmt.Sprintf("%02d:%02d", s/60, s%60)
+	return formatMMSS(max(t, 0) / 10)
 }
 
 // Tenths parses "MM:SS" or "S.T" into tenths of a second, -1 if empty.

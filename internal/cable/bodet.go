@@ -44,7 +44,19 @@ func bodetValid(f []byte) bool {
 	if n < 7 || f[2] != stx {
 		return false
 	}
-	return f[n-1] == lrc(f[1:n-1]) || f[n-1] == lrc(f[1:n-2])
+	var x byte
+	for _, c := range f[1 : n-2] {
+		x ^= c
+	}
+	return f[n-1] == finishLRC(x^f[n-2]) || f[n-1] == finishLRC(x)
+}
+
+func finishLRC(x byte) byte {
+	x &= 0x7f
+	if x < 32 {
+		x += 32
+	}
+	return x
 }
 
 func lrc(b []byte) byte {
@@ -52,11 +64,7 @@ func lrc(b []byte) byte {
 	for _, c := range b {
 		x ^= c
 	}
-	x &= 0x7f
-	if x < 32 {
-		x += 32
-	}
-	return x
+	return finishLRC(x)
 }
 
 var bodetSports = map[byte]string{'5': "basketball", '4': "handball"}
@@ -89,12 +97,12 @@ func (b *Bodet) Decode(f []byte, sport string, vals map[string]string) bool {
 		if !of(2) || len(m) < 9 {
 			return true
 		}
-		vals["home"], vals["away"] = score(string(m[3:6])), score(string(m[6:9]))
+		vals["home"], vals["away"] = scoreBytes(m[3:6]), scoreBytes(m[6:9])
 	case "31": // basketball team fouls
 		if !of(2) || len(m) < 7 {
 			return true
 		}
-		vals["home_fouls"], vals["away_fouls"] = score(string(m[4])), score(string(m[6]))
+		vals["home_fouls"], vals["away_fouls"] = scoreBytes(m[4:5]), scoreBytes(m[6:7])
 	case "50": // shot clock: status word, then two characters
 		if b.shotSport != "basketball" || sport != "basketball" || len(m) < 5 {
 			return true
@@ -104,9 +112,11 @@ func (b *Bodet) Decode(f []byte, sport string, vals map[string]string) bool {
 		case status&0x08 != 0: // blanked
 			vals["shot_clock"] = ""
 		case status&0x10 != 0: // seconds and tenths
-			vals["shot_clock"] = string(m[3]) + "." + string(m[4])
+			var buf [3]byte
+			buf[0], buf[1], buf[2] = m[3], '.', m[4]
+			vals["shot_clock"] = string(buf[:])
 		default:
-			vals["shot_clock"] = seconds(string(m[3:5]))
+			vals["shot_clock"] = secondsBytes(m[3:5])
 		}
 	default:
 		return true
@@ -118,9 +128,16 @@ func (b *Bodet) Decode(f []byte, sport string, vals map[string]string) bool {
 // bodetClock reads "mmss", or "ssDt" in the last minute.
 func bodetClock(c []byte) string {
 	if c[2] == 'D' {
-		return seconds(string(c[:2])) + "." + string(c[3])
+		sec := secondsBytes(c[:2])
+		var buf [6]byte
+		n := copy(buf[:], sec)
+		buf[n] = '.'
+		buf[n+1] = c[3]
+		return string(buf[:n+2])
 	}
-	return clock(string(c[:2]) + ":" + string(c[2:]))
+	var buf [5]byte
+	buf[0], buf[1], buf[2], buf[3], buf[4] = c[0], c[1], ':', c[2], c[3]
+	return clockBytes(buf[:])
 }
 
 // period is the period digit, or extra in extra time: 'E' in the 2018 manual,
@@ -128,6 +145,12 @@ func bodetClock(c []byte) string {
 func period(c byte, extra string) string {
 	if c == 'E' || c == 'O' {
 		return extra
+	}
+	if isSpace(c) {
+		return ""
+	}
+	if c < 128 {
+		return asciiByte[c]
 	}
 	return strings.TrimSpace(string(rune(c)))
 }

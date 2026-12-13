@@ -4,9 +4,11 @@ package club
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata" // Windows has no zone database
 )
@@ -54,6 +56,13 @@ func Hex(s string) (string, bool) {
 	return c.hex(), true
 }
 
+type themeEntry struct {
+	primary, secondary string
+	theme              map[string]string
+}
+
+var lastTheme atomic.Pointer[themeEntry]
+
 // Theme is the overlay's colour set, keyed by CSS custom property name
 // without the dashes. The old red family (red, kit, blood, ink, red-hi,
 // red-lo, red-text, tint, tint-dim) comes from primary, navy from secondary,
@@ -61,6 +70,9 @@ func Hex(s string) (string, bool) {
 // keys are "r,g,b" for rgba(). A colour that is not one falls back to the
 // default.
 func Theme(primary, secondary string) map[string]string {
+	if e := lastTheme.Load(); e != nil && e.primary == primary && e.secondary == secondary {
+		return maps.Clone(e.theme)
+	}
 	p, ok := parse(primary)
 	if !ok {
 		p, _ = parse(DefaultPrimary)
@@ -94,7 +106,7 @@ func Theme(primary, secondary string) map[string]string {
 	case on(p, ink) == ink:
 		tone = "light" // dark text on the club colour
 	}
-	return map[string]string{
+	out := map[string]string{
 		"lift":      lift.hex(),
 		"on-lift":   on(lift, ink).hex(),
 		"lift-2":    lift2.hex(),
@@ -117,6 +129,8 @@ func Theme(primary, secondary string) map[string]string {
 		"hi-rgb":   hi.triplet(),
 		"ink-rgb":  ink.triplet(),
 	}
+	lastTheme.Store(&themeEntry{primary: primary, secondary: secondary, theme: out})
+	return maps.Clone(out)
 }
 
 type rgb struct{ r, g, b float64 } // 0..255, whole numbers

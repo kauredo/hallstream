@@ -10,7 +10,9 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,14 +24,19 @@ import (
 const Default = "pt"
 
 type catalog struct {
-	lang  string
-	words map[string]string // pt with the language's own words over it
+	lang      string
+	words     map[string]string // pt with the language's own words over it
+	jsonOnce  sync.Once
+	wordsJSON []byte
+	jsonErr   error
 }
 
 var (
-	baseOnce sync.Once
-	base     map[string]string
-	cur      atomic.Pointer[catalog]
+	baseOnce   sync.Once
+	base       map[string]string
+	cur        atomic.Pointer[catalog]
+	langsOnce  sync.Once
+	langsCache []Language
 )
 
 func load(lang string) (map[string]string, error) {
@@ -113,30 +120,76 @@ type Language struct {
 
 // Languages is every web/i18n/<lang>.json, Portuguese first, then by code.
 func Languages() []Language {
-	files, _ := fs.Glob(web.FS, "i18n/*.json")
-	var out []Language
-	for _, f := range files {
-		code := strings.TrimSuffix(path.Base(f), ".json")
-		m, err := load(code)
-		if err != nil || code != Clean(code) {
-			continue
+	langsOnce.Do(func() {
+		files, _ := fs.Glob(web.FS, "i18n/*.json")
+		var out []Language
+		for _, f := range files {
+			code := strings.TrimSuffix(path.Base(f), ".json")
+			m, err := load(code)
+			if err != nil || code != Clean(code) {
+				continue
+			}
+			out = append(out, Language{Code: code, Name: m["data.nome"]})
 		}
-		out = append(out, Language{Code: code, Name: m["data.nome"]})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if (out[i].Code == Default) != (out[j].Code == Default) {
-			return out[i].Code == Default
-		}
-		return out[i].Code < out[j].Code
+		sort.Slice(out, func(i, j int) bool {
+			if (out[i].Code == Default) != (out[j].Code == Default) {
+				return out[i].Code == Default
+			}
+			return out[i].Code < out[j].Code
+		})
+		langsCache = out
 	})
-	return out
+	return slices.Clone(langsCache)
 }
 
 // Words is every key with its string in the language in use, for the browser.
 // The map is shared: callers must not change it.
 func Words() map[string]string { return current().words }
 
+// WordsJSON returns the language in use with the cached JSON encoding of its
+// Words(), both read from the same catalog so a SetLang in between can't pair
+// one language's code with another's words. Callers must not modify the slice.
+func WordsJSON() (string, []byte, error) {
+	c := current()
+	c.jsonOnce.Do(func() {
+		c.wordsJSON, c.jsonErr = json.Marshal(c.words)
+	})
+	return c.lang, c.wordsJSON, c.jsonErr
+}
+
 var placeholder = regexp.MustCompile(`\{([a-zA-Z0-9_]+)\}`)
+
+func isPlaceholderChar(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_'
+}
+
+func formatArg(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+func lookupArg(name string, args []any) (string, bool) {
+	// Walk backwards so duplicate keys follow last-wins map semantics.
+	n := len(args) &^ 1
+	for i := n - 2; i >= 0; i -= 2 {
+		if k, ok := args[i].(string); ok {
+			if k == name {
+				return formatArg(args[i+1]), true
+			}
+		} else if fmt.Sprint(args[i]) == name {
+			return formatArg(args[i+1]), true
+		}
+	}
+	return "", false
+}
 
 // T is the string for key with its placeholders filled from args, given as
 // name, value pairs: T("log.porta", "porta", 8766). A value is written as
@@ -147,19 +200,41 @@ func T(key string, args ...any) string {
 	if !ok {
 		return key
 	}
-	if len(args) == 0 || !strings.Contains(s, "{") {
+	if len(args) < 2 {
 		return s
 	}
-	vals := make(map[string]string, len(args)/2)
-	for i := 0; i+1 < len(args); i += 2 {
-		vals[fmt.Sprint(args[i])] = fmt.Sprint(args[i+1])
+	first := strings.IndexByte(s, '{')
+	if first < 0 {
+		return s
 	}
-	return placeholder.ReplaceAllStringFunc(s, func(m string) string {
-		if v, ok := vals[m[1:len(m)-1]]; ok {
-			return v
+	var b strings.Builder
+	b.Grow(len(s) + 16)
+	i := 0
+	for i < len(s) {
+		rel := strings.IndexByte(s[i:], '{')
+		if rel < 0 {
+			b.WriteString(s[i:])
+			break
 		}
-		return m
-	})
+		open := i + rel
+		b.WriteString(s[i:open])
+		j := open + 1
+		for j < len(s) && isPlaceholderChar(s[j]) {
+			j++
+		}
+		if j > open+1 && j < len(s) && s[j] == '}' {
+			if v, found := lookupArg(s[open+1:j], args); found {
+				b.WriteString(v)
+			} else {
+				b.WriteString(s[open : j+1])
+			}
+			i = j + 1
+			continue
+		}
+		b.WriteByte('{')
+		i = open + 1
+	}
+	return b.String()
 }
 
 // Key is an error whose message is the string for that key, read each time

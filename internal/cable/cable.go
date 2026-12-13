@@ -72,11 +72,110 @@ func clock(s string) string {
 	return s
 }
 
+var (
+	smallInt  [256]string
+	asciiByte [128]string
+)
+
+func init() {
+	for i := range smallInt {
+		smallInt[i] = strconv.Itoa(i)
+	}
+	for i := range asciiByte {
+		asciiByte[i] = string(byte(i))
+	}
+}
+
+func itoaFast(n int) string {
+	if n >= 0 && n < len(smallInt) {
+		return smallInt[n]
+	}
+	return strconv.Itoa(n)
+}
+
+// isSpace is the ASCII whitespace strings.TrimSpace trims.
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
+}
+
+func trimASCIIBytes(b []byte) []byte {
+	for len(b) > 0 && isSpace(b[0]) {
+		b = b[1:]
+	}
+	for len(b) > 0 && isSpace(b[len(b)-1]) {
+		b = b[:len(b)-1]
+	}
+	return b
+}
+
+func trimASCIIString(b []byte) string {
+	b = trimASCIIBytes(b)
+	if len(b) == 0 {
+		return ""
+	}
+	if len(b) == 1 && b[0] < 128 {
+		return asciiByte[b[0]]
+	}
+	return string(b)
+}
+
+func parseSignedIntBytes(b []byte) (int, bool) {
+	if len(b) == 0 {
+		return 0, false
+	}
+	neg := false
+	switch b[0] {
+	case '-':
+		neg = true
+		b = b[1:]
+	case '+':
+		b = b[1:]
+	}
+	if len(b) == 0 {
+		return 0, false
+	}
+	n := 0
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	if neg {
+		return -n, true
+	}
+	return n, true
+}
+
+func scoreBytes(b []byte) string {
+	n, ok := parseSignedIntBytes(trimASCIIBytes(b))
+	if !ok {
+		return "0"
+	}
+	return itoaFast(n)
+}
+
+func clockBytes(b []byte) string {
+	b = trimASCIIBytes(b)
+	if len(b) == 5 && b[0] == '0' && b[2] == ':' {
+		b = b[1:]
+	}
+	return string(b)
+}
+
+func secondsBytes(b []byte) string {
+	n, ok := parseSignedIntBytes(trimASCIIBytes(b))
+	if !ok {
+		return ""
+	}
+	return itoaFast(n)
+}
+
 // seconds is a whole number of seconds without a leading zero, or "".
 func seconds(s string) string {
 	n, err := strconv.Atoi(strings.TrimSpace(s))
 	if err != nil {
 		return ""
 	}
-	return strconv.Itoa(n)
+	return itoaFast(n)
 }

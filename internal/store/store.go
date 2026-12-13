@@ -531,7 +531,14 @@ func (s *Store) SportOf(groupID string) string {
 }
 
 // GameSport is the sport of the game's escalão, else the club's.
-func (s *Store) GameSport() string { return s.SportOf(s.Game().GroupID) }
+func (s *Store) GameSport() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if g, i := s.find(s.game.GroupID); i >= 0 && g.ID != Shared && g.Sport != "" {
+		return g.Sport
+	}
+	return s.settings.Club.Sport
+}
 
 // oldHome moves home_name and home_short, from a settings.json written before
 // the club profile, into the club. The next save drops the old keys.
@@ -584,12 +591,50 @@ func (s *Store) writeJSON(name string, v any) error {
 	return WriteFile(filepath.Join(s.Dir, name), b)
 }
 
-// copyOf deep-copies through JSON so callers never share slices with the store.
-func copyOf[T any](v T) T {
-	var out T
-	b, _ := json.Marshal(v)
-	json.Unmarshal(b, &out)
+func cloneGame(g Game) Game {
+	if g.FPBGameID != nil {
+		id := *g.FPBGameID
+		g.FPBGameID = &id
+	}
+	g.Squad = slices.Clone(g.Squad)
+	return g
+}
+
+func cloneGroup(g Group) Group {
+	if g.Players != nil {
+		ps := make([]Player, len(g.Players))
+		for i, p := range g.Players {
+			if p.FPBPlayerID != nil {
+				id := *p.FPBPlayerID
+				p.FPBPlayerID = &id
+			}
+			if p.FPBName != nil {
+				name := *p.FPBName
+				p.FPBName = &name
+			}
+			ps[i] = p
+		}
+		g.Players = ps
+	}
+	g.Sponsors = slices.Clone(g.Sponsors)
+	g.Fixtures = slices.Clone(g.Fixtures)
+	return g
+}
+
+func cloneGroups(gs []Group) []Group {
+	if gs == nil {
+		return nil
+	}
+	out := make([]Group, len(gs))
+	for i, g := range gs {
+		out[i] = cloneGroup(g)
+	}
 	return out
+}
+
+func clonePromo(p Promo) Promo {
+	p.Clips = slices.Clone(p.Clips)
+	return p
 }
 
 func NewID() string {
@@ -657,7 +702,7 @@ func (s *Store) UpdateSettings(fn func(*Settings)) (Settings, error) {
 func (s *Store) Game() Game {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return copyOf(s.game)
+	return cloneGame(s.game)
 }
 
 func (s *Store) SaveGame(g Game) error {
@@ -669,7 +714,7 @@ func (s *Store) SaveGame(g Game) error {
 	if err := s.writeJSON("game.json", g); err != nil {
 		return err
 	}
-	s.game = copyOf(g)
+	s.game = cloneGame(g)
 	return nil
 }
 
@@ -677,7 +722,7 @@ func (s *Store) SaveGame(g Game) error {
 func (s *Store) Groups() []Group {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return copyOf(s.groups)
+	return cloneGroups(s.groups)
 }
 
 func (s *Store) Group(id string) (Group, error) {
@@ -687,7 +732,7 @@ func (s *Store) Group(id string) (Group, error) {
 	if i < 0 {
 		return Group{}, ErrNotFound
 	}
-	return copyOf(*g), nil
+	return cloneGroup(*g), nil
 }
 
 func (s *Store) find(id string) (*Group, int) {
@@ -731,7 +776,7 @@ func (s *Store) UpdateGroup(id string, fn func(*Group) error) (Group, error) {
 	if i < 0 {
 		return Group{}, ErrNotFound
 	}
-	work := copyOf(*g)
+	work := cloneGroup(*g)
 	if err := fn(&work); err != nil {
 		return Group{}, err
 	}
@@ -741,7 +786,7 @@ func (s *Store) UpdateGroup(id string, fn func(*Group) error) (Group, error) {
 		s.groups[i] = old
 		return Group{}, err
 	}
-	return copyOf(work), nil
+	return cloneGroup(work), nil
 }
 
 func (s *Store) DeleteGroup(id string) error {

@@ -111,6 +111,8 @@ func (m *Machine) demoLoop(stop <-chan struct{}, wait func(n int) bool) {
 			if m.s.Screen.Current == "final" {
 				m.auto("marcador")
 			}
+			m.gen++
+			m.cachedJSON = nil
 		}
 		m.mu.Unlock()
 	}

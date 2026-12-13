@@ -171,6 +171,7 @@ func TestTypedFixturesMakeTheNextGame(t *testing.T) {
 // Plantel tab adds the players, and a typed fixture picked in Jogo becomes
 // the game of the day.
 func TestPanelSquadCSVAndFixtures(t *testing.T) {
+	parallelChromeTest(t)
 	s := newServerFiles(t, assets.FS)
 	setClub(t, s, "basketball", "ES")
 	var g store.Group

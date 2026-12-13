@@ -26,7 +26,7 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions: {}
 
@@ -51,6 +51,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
       # build.sh is a zsh script.
       - run: sudo apt-get install -y --no-install-recommends zsh
 
@@ -103,6 +104,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
 
       - name: Work out the version
         id: version
@@ -139,9 +141,11 @@ jobs:
       - run: go vet ./...
 
       # On tags build.sh leaves the DMG to the signing steps below.
+      # Headless Chrome DOM tests already run in the windows (ubuntu-latest) job.
       - name: Build the app
         env:
           HALLSTREAM_SIGN: ${{ startsWith(github.ref, 'refs/tags/') && '1' || '' }}
+          HALLSTREAM_SKIP_CHROME: "1"
         run: zsh ./build.sh "${{ steps.version.outputs.version }}" macos
 
       - name: Import the signing certificate
@@ -302,6 +306,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
       - run: sudo apt-get install -y --no-install-recommends zsh
 
       - name: Work out the version
@@ -315,7 +320,11 @@ jobs:
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      - run: zsh ./build.sh "${{ steps.version.outputs.version }}" linux
+      # The ubuntu-latest test suite (with Chrome) runs in the windows job, and
+      # publish waits on both jobs, so skip running the identical suite twice.
+      - env:
+          HALLSTREAM_SKIP_TESTS: "1"
+        run: zsh ./build.sh "${{ steps.version.outputs.version }}" linux
 
       - name: Check the tarball
         env:

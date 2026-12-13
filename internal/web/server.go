@@ -2,8 +2,12 @@
 package web
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -154,6 +159,22 @@ type Server struct {
 	updateNow chan struct{}                  // wakes RunUpdates when the check is switched on
 	newer     atomic.Pointer[update.Release] // a newer release, found by RunUpdates
 	update    updateRun                      // the install the operator asked for
+
+	staticCache sync.Map // embedded file path -> *staticAsset
+	wordsCache  sync.Map // lang+"\x00"+zone -> *wordsAsset
+}
+
+type staticAsset struct {
+	etag  string
+	ctype string
+	raw   []byte
+	gz    []byte
+}
+
+type wordsAsset struct {
+	etag string
+	raw  []byte
+	gz   []byte
 }
 
 func New(s *Server) *Server {
@@ -228,11 +249,18 @@ func (s *Server) routes() {
 	// A new exe brings new scripts: browsers and OBS must ask again each time.
 	static := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if name != "" && !strings.HasSuffix(r.URL.Path, "/") && s.serveCachedAsset(w, r, name, "") {
+			return
+		}
 		files.ServeHTTP(w, r)
 	})
 	page := func(file string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-cache")
+			if s.serveCachedAsset(w, r, file, "") {
+				return
+			}
 			http.ServeFileFS(w, r, s.Files, file)
 		}
 	}
@@ -485,6 +513,12 @@ func isLoopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+var (
+	ssePrefix = []byte("event: state\ndata: ")
+	sseSuffix = []byte("\n\n")
+	ssePing   = []byte(": ping\n\n")
+)
+
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, okf := w.(http.Flusher)
 	if !okf {
@@ -496,12 +530,19 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	ch, cancel := s.State.Subscribe()
 	defer cancel()
 	send := func() {
-		fmt.Fprintf(w, "event: state\ndata: %s\n\n", s.State.JSON())
+		w.Write(ssePrefix)
+		w.Write(s.State.JSON())
+		w.Write(sseSuffix)
 		fl.Flush()
 	}
 	send()
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
+	pace := time.NewTimer(50 * time.Millisecond)
+	if !pace.Stop() {
+		<-pace.C
+	}
+	defer pace.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
@@ -509,13 +550,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		case <-ch:
 			send()
 			// At most 20 messages a second; changes meanwhile wait in ch.
+			pace.Reset(50 * time.Millisecond)
 			select {
 			case <-r.Context().Done():
 				return
-			case <-time.After(50 * time.Millisecond):
+			case <-pace.C:
 			}
 		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
+			w.Write(ssePing)
 			fl.Flush()
 		}
 	}
@@ -671,16 +713,159 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 // in settings.lang, with pt under it, so the pages have them before they draw,
 // and window.HS_TZ, the club's time zone.
 func (s *Server) words(w http.ResponseWriter, r *http.Request) {
-	b, err := json.Marshal(i18n.Words())
+	lang, b, err := i18n.WordsJSON()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	zoneName := s.zone().String()
+	key := lang + "\x00" + zoneName
+	var asset *wordsAsset
+	if v, ok := s.wordsCache.Load(key); ok {
+		asset = v.(*wordsAsset)
+	} else {
+		zone, _ := json.Marshal(zoneName)
+		// The club's time zone, for the dates and times the pages draw.
+		raw := make([]byte, 0, len(b)+len(zone)+32)
+		raw = append(raw, "window.I18N = "...)
+		raw = append(raw, b...)
+		raw = append(raw, ";\nwindow.HS_TZ = "...)
+		raw = append(raw, zone...)
+		raw = append(raw, ";\n"...)
+		asset = &wordsAsset{
+			etag: makeETag(raw),
+			raw:  raw,
+			gz:   gzipBytes(raw),
+		}
+		s.wordsCache.Store(key, asset)
+	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	zone, _ := json.Marshal(s.zone().String())
-	// The club's time zone, for the dates and times the pages draw.
-	fmt.Fprintf(w, "window.I18N = %s;\nwindow.HS_TZ = %s;\n", b, zone)
+	w.Header().Set("ETag", asset.etag)
+	w.Header().Set("Vary", "Accept-Encoding")
+	if etagMatches(r.Header.Get("If-None-Match"), asset.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if acceptsGzip(r) && len(asset.gz) > 0 {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(asset.gz)))
+		w.Write(asset.gz)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(asset.raw)))
+	w.Write(asset.raw)
+}
+
+func makeETag(b []byte) string {
+	sum := sha256.Sum256(b)
+	return `"` + hex.EncodeToString(sum[:8]) + `"`
+}
+
+func gzipBytes(b []byte) []byte {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(b); err != nil {
+		return nil
+	}
+	if err := zw.Close(); err != nil {
+		return nil
+	}
+	return buf.Bytes()
+}
+
+func acceptsGzip(r *http.Request) bool {
+	return r.Header.Get("Range") == "" && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
+}
+
+func etagMatches(inm, etag string) bool {
+	if inm == "" {
+		return false
+	}
+	if strings.TrimSpace(inm) == "*" {
+		return true
+	}
+	for part := range strings.SplitSeq(inm, ",") {
+		p := strings.TrimSpace(part)
+		p = strings.TrimPrefix(p, "W/")
+		if p == etag {
+			return true
+		}
+	}
+	return false
+}
+
+func compressibleExt(ext string) bool {
+	switch ext {
+	case ".js", ".css", ".html", ".json", ".svg", ".webmanifest", ".txt":
+		return true
+	}
+	return false
+}
+
+// serveCachedAsset serves an embedded file from s.Files with a content ETag
+// and optional gzip compression for compressible text assets. Returns false
+// when the path is not a regular file in s.Files or has a Range request so
+// http.FileServerFS handles directories, 404s and ranges.
+func (s *Server) serveCachedAsset(w http.ResponseWriter, r *http.Request, name, forcedType string) bool {
+	if r.Header.Get("Range") != "" || s.Files == nil || !fs.ValidPath(name) {
+		return false
+	}
+	var asset *staticAsset
+	if v, ok := s.staticCache.Load(name); ok {
+		asset = v.(*staticAsset)
+	} else {
+		info, err := fs.Stat(s.Files, name)
+		if err != nil || info.IsDir() {
+			return false
+		}
+		raw, err := fs.ReadFile(s.Files, name)
+		if err != nil {
+			return false
+		}
+		ext := strings.ToLower(path.Ext(name))
+		ctype := mime.TypeByExtension(ext)
+		if ctype == "" {
+			ctype = http.DetectContentType(raw)
+		}
+		var gz []byte
+		if len(raw) >= 512 && compressibleExt(ext) {
+			gz = gzipBytes(raw)
+		}
+		asset = &staticAsset{
+			etag:  makeETag(raw),
+			ctype: ctype,
+			raw:   raw,
+			gz:    gz,
+		}
+		s.staticCache.Store(name, asset)
+	}
+	if forcedType != "" {
+		w.Header().Set("Content-Type", forcedType)
+	} else {
+		w.Header().Set("Content-Type", asset.ctype)
+	}
+	w.Header().Set("ETag", asset.etag)
+	if len(asset.gz) > 0 {
+		w.Header().Set("Vary", "Accept-Encoding")
+	}
+	if etagMatches(r.Header.Get("If-None-Match"), asset.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return true
+	}
+	if len(asset.gz) > 0 && acceptsGzip(r) {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(asset.gz)))
+		if r.Method != http.MethodHead {
+			w.Write(asset.gz)
+		}
+		return true
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(asset.raw)))
+	if r.Method != http.MethodHead {
+		w.Write(asset.raw)
+	}
+	return true
 }
 
 // forCaller hides the OBS password from other devices: OBS's server listens

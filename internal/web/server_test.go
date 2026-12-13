@@ -3,6 +3,7 @@ package web
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"image"
@@ -789,5 +790,58 @@ func TestEvents(t *testing.T) {
 	s.State.SetScreen("final", true)
 	if !strings.Contains(next(), `"current":"final"`) {
 		t.Error("change not sent")
+	}
+}
+
+func TestStaticETagAndGzip(t *testing.T) {
+	big := strings.Repeat("console.log('hallstream');\n", 100)
+	s := newServerFiles(t, fstest.MapFS{
+		"overlay/overlay.js":  {Data: []byte(big)},
+		"overlay/overlay.css": {Data: overlayCSS(t)},
+	})
+	for _, path := range []string{"/overlay/overlay.js", "/i18n.js"} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, localGet(path))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d", path, w.Code)
+		}
+		if w.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: Cache-Control = %q, want no-cache", path, w.Header().Get("Cache-Control"))
+		}
+		etag := w.Header().Get("ETag")
+		if etag == "" {
+			t.Fatalf("%s: missing ETag", path)
+		}
+		plain := w.Body.Bytes()
+
+		// Revalidation with matching ETag returns 304 Not Modified with empty body.
+		req304 := localGet(path)
+		req304.Header.Set("If-None-Match", etag)
+		w304 := httptest.NewRecorder()
+		s.ServeHTTP(w304, req304)
+		if w304.Code != http.StatusNotModified || w304.Body.Len() != 0 {
+			t.Errorf("%s 304: code=%d len=%d", path, w304.Code, w304.Body.Len())
+		}
+
+		// Gzip response decompresses identically and is significantly smaller.
+		reqGz := localGet(path)
+		reqGz.Header.Set("Accept-Encoding", "gzip, deflate")
+		wGz := httptest.NewRecorder()
+		s.ServeHTTP(wGz, reqGz)
+		if wGz.Code != http.StatusOK || wGz.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("%s gzip: code=%d encoding=%q", path, wGz.Code, wGz.Header().Get("Content-Encoding"))
+		}
+		if wGz.Body.Len() >= len(plain) {
+			t.Errorf("%s gzip not smaller: %d >= %d", path, wGz.Body.Len(), len(plain))
+		}
+		zr, err := gzip.NewReader(bytes.NewReader(wGz.Body.Bytes()))
+		if err != nil {
+			t.Fatalf("%s gzip reader: %v", path, err)
+		}
+		got, err := io.ReadAll(zr)
+		zr.Close()
+		if err != nil || !bytes.Equal(got, plain) {
+			t.Errorf("%s gzip round-trip mismatch: err=%v len=%d/%d", path, err, len(got), len(plain))
+		}
 	}
 }

@@ -2,10 +2,13 @@ package cable
 
 import (
 	"bytes"
-	"fmt"
 	"strconv"
 	"strings"
 )
+
+const hexUpper = "0123456789ABCDEF"
+
+var dakHeader = []byte("004210")
 
 // Daktronics is the All Sport 5000's real-time data (RTD) output:
 //
@@ -74,7 +77,7 @@ func dakValid(f []byte) bool {
 	for _, b := range f[1 : e+1] {
 		sum += b
 	}
-	return fmt.Sprintf("%02X", sum) == string(f[e+1:e+3])
+	return f[e+1] == hexUpper[sum>>4] && f[e+2] == hexUpper[sum&0x0f]
 }
 
 func (d *Daktronics) Decode(f []byte, sport string, vals map[string]string) bool {
@@ -82,16 +85,16 @@ func (d *Daktronics) Decode(f []byte, sport string, vals map[string]string) bool
 	switch sport {
 	case "basketball":
 		d.shared(vals)
-		vals["clock"] = clock(d.field(1, 5))
-		vals["home_fouls"], vals["away_fouls"] = score(d.field(236, 2)), score(d.field(238, 2))
-		vals["shot_clock"] = shot(d.field(201, 8))
+		vals["clock"] = clockBytes(d.fieldBytes(1, 5))
+		vals["home_fouls"], vals["away_fouls"] = scoreBytes(d.fieldBytes(236, 2)), scoreBytes(d.fieldBytes(238, 2))
+		vals["shot_clock"] = shotBytes(d.fieldBytes(201, 8))
 	case "volleyball":
 		d.shared(vals)
-		vals["home_sets"], vals["away_sets"] = score(d.field(215, 2)), score(d.field(217, 2))
+		vals["home_sets"], vals["away_sets"] = scoreBytes(d.fieldBytes(215, 2)), scoreBytes(d.fieldBytes(217, 2))
 		switch {
-		case d.field(201, 1) == "<":
+		case d.buf[200] == '<':
 			vals["serve"] = "home"
-		case d.field(208, 1) == ">":
+		case d.buf[207] == '>':
 			vals["serve"] = "away"
 		default:
 			vals["serve"] = ""
@@ -105,29 +108,59 @@ func (d *Daktronics) Decode(f []byte, sport string, vals map[string]string) bool
 
 // write copies a data frame into the buffer; other frames carry nothing.
 func (d *Daktronics) write(f []byte) {
-	s, x, e := bytes.IndexByte(f, soh), bytes.IndexByte(f, stx), bytes.IndexByte(f, eot)
-	if s < 0 || x < s || e < x {
+	s := bytes.IndexByte(f, soh)
+	if s < 0 {
 		return
 	}
-	head := string(f[s+1 : x])
-	if len(head) != 10 || !strings.HasPrefix(head, "004210") {
+	xRel := bytes.IndexByte(f[s+1:], stx)
+	if xRel < 0 {
 		return
 	}
-	off, err := strconv.Atoi(head[6:])
-	if err != nil || off < 0 || off >= len(d.buf) { // Atoi takes a sign: "-001" is a frame too
+	x := s + 1 + xRel
+	eRel := bytes.IndexByte(f[x+1:], eot)
+	if eRel < 0 {
+		return
+	}
+	e := x + 1 + eRel
+	head := f[s+1 : x]
+	if len(head) != 10 || !bytes.HasPrefix(head, dakHeader) {
+		return
+	}
+	off, ok := parseNonNegInt(head[6:])
+	if !ok || off >= len(d.buf) { // Atoi takes a sign: "-001" is rejected
 		return
 	}
 	copy(d.buf[off:], f[x+1:e])
 }
 
-func (d *Daktronics) shared(vals map[string]string) {
-	vals["home"], vals["away"] = score(d.field(108, 4)), score(d.field(112, 4))
-	vals["period"] = strings.TrimSpace(d.field(142, 2))
+func parseNonNegInt(b []byte) (int, bool) {
+	if len(b) == 0 {
+		return 0, false
+	}
+	if b[0] == '+' {
+		b = b[1:]
+		if len(b) == 0 {
+			return 0, false
+		}
+	}
+	n := 0
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, true
 }
 
-// field is n characters at the manual's one-based item.
-func (d *Daktronics) field(item, n int) string {
-	return string(d.buf[item-1 : item-1+n])
+func (d *Daktronics) shared(vals map[string]string) {
+	vals["home"], vals["away"] = scoreBytes(d.fieldBytes(108, 4)), scoreBytes(d.fieldBytes(112, 4))
+	vals["period"] = trimASCIIString(d.fieldBytes(142, 2))
+}
+
+// fieldBytes is n bytes at the manual's one-based item.
+func (d *Daktronics) fieldBytes(item, n int) []byte {
+	return d.buf[item-1 : item-1+n]
 }
 
 // shot is the shot clock's "mm:ss" (or "ss.t") as seconds: "24", "4.5", "".
@@ -146,7 +179,34 @@ func shot(s string) string {
 		if err != nil {
 			return ""
 		}
-		return strconv.Itoa(mins*60 + n)
+		return itoaFast(mins*60 + n)
 	}
 	return seconds(s)
+}
+
+func shotBytes(b []byte) string {
+	b = trimASCIIBytes(b)
+	if len(b) == 0 {
+		return ""
+	}
+	if bytes.IndexByte(b, '.') >= 0 {
+		if bytes.HasPrefix(b, []byte("00:")) {
+			b = b[3:]
+		} else if bytes.HasPrefix(b, []byte("0:")) {
+			b = b[2:]
+		}
+		for len(b) > 1 && b[0] == '0' && b[1] != '.' {
+			b = b[1:]
+		}
+		return string(b)
+	}
+	if i := bytes.IndexByte(b, ':'); i >= 0 {
+		mins, _ := parseSignedIntBytes(trimASCIIBytes(b[:i]))
+		n, ok := parseSignedIntBytes(b[i+1:])
+		if !ok {
+			return ""
+		}
+		return itoaFast(mins*60 + n)
+	}
+	return secondsBytes(b)
 }

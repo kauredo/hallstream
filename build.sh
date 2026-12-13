@@ -8,7 +8,9 @@ set -e
 version=${1:-dev}
 target=${2:-windows}
 cd "${0:A:h}"
-go test ./...
+if [[ -z $HALLSTREAM_SKIP_TESTS ]]; then
+	go test ./...
+fi
 mkdir -p dist
 
 # The texts, licences and guides that ship beside the program, into $1.
@@ -51,8 +53,8 @@ winres winres/winres-386.json 386
 # club swaps the exe its uploads get 401 and stay queued in dados/envios/ for
 # up to 60 days, and the new exe sends them.
 flags="-s -w -H windowsgui -X main.version=$version -X main.uploadToken=$HALLSTREAM_UPLOAD_TOKEN -X main.feedbackURL=$HALLSTREAM_FEEDBACK_URL $ytflags"
-GOOS=windows GOARCH=amd64 go build -ldflags $flags -o "dist/Hallstream.exe" ./cmd/hallstream
-GOOS=windows GOARCH=386 go build -ldflags $flags -o "dist/Hallstream (32-bit).exe" ./cmd/hallstream
+GOOS=windows GOARCH=amd64 go build -trimpath -ldflags $flags -o "dist/Hallstream.exe" ./cmd/hallstream
+GOOS=windows GOARCH=386 go build -trimpath -ldflags $flags -o "dist/Hallstream (32-bit).exe" ./cmd/hallstream
 rm -f cmd/hallstream/rsrc_windows_*.syso
 
 texts dist windows
@@ -70,7 +72,7 @@ export MACOSX_DEPLOYMENT_TARGET=13.0 CGO_ENABLED=1
 flags="-s -w -X main.version=$version -X main.uploadToken=$HALLSTREAM_UPLOAD_TOKEN -X main.feedbackURL=$HALLSTREAM_FEEDBACK_URL $ytflags"
 tmp=$(mktemp -d)
 for arch in amd64 arm64; do
-	GOARCH=$arch go build -a -ldflags $flags -o $tmp/hallstream-$arch ./cmd/hallstream 2>$tmp/build.log || { cat $tmp/build.log >&2; exit 1 }
+	GOARCH=$arch go build -a -trimpath -ldflags $flags -o $tmp/hallstream-$arch ./cmd/hallstream 2>$tmp/build.log || { cat $tmp/build.log >&2; exit 1 }
 	cat $tmp/build.log >&2
 	if grep -q "built for newer" $tmp/build.log; then
 		print -u2 "build.sh: $arch linked an object built for a newer macOS than 13.0"
@@ -116,7 +118,7 @@ elif [[ $target == linux ]]; then
 rm -rf dist/linux
 mkdir -p dist/linux/Hallstream
 flags="-s -w -X main.version=$version -X main.uploadToken=$HALLSTREAM_UPLOAD_TOKEN -X main.feedbackURL=$HALLSTREAM_FEEDBACK_URL $ytflags"
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags $flags -o dist/linux/Hallstream/Hallstream ./cmd/hallstream
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags $flags -o dist/linux/Hallstream/Hallstream ./cmd/hallstream
 texts dist/linux/Hallstream linux
 # BSD tar (a Mac) has no --owner or --group.
 owner=()

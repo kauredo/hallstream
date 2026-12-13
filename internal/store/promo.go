@@ -40,14 +40,14 @@ func (s *Store) PromoDir() string { return filepath.Join(s.Dir, "promo") }
 func (s *Store) Promo() Promo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return copyOf(s.promo)
+	return clonePromo(s.promo)
 }
 
 // UpdatePromo changes the library with fn and saves. If fn fails nothing changes.
 func (s *Store) UpdatePromo(fn func(*Promo) error) (Promo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	work := copyOf(s.promo)
+	work := clonePromo(s.promo)
 	if err := fn(&work); err != nil {
 		return Promo{}, err
 	}
@@ -58,7 +58,7 @@ func (s *Store) UpdatePromo(fn func(*Promo) error) (Promo, error) {
 		return Promo{}, err
 	}
 	s.promo = work
-	return copyOf(work), nil
+	return clonePromo(work), nil
 }
 
 // RemovePromoFile deletes a clip's video file.

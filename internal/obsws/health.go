@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"image"
 	"image/png"
 	"strings"
 )
@@ -125,20 +126,73 @@ func flatPNG(data string) (bool, error) {
 		return false, err
 	}
 	box := img.Bounds()
-	lo := [4]int{255, 255, 255, 255}
-	var hi [4]int
-	for y := box.Min.Y; y < box.Max.Y; y++ {
-		for x := box.Min.X; x < box.Max.X; x++ {
-			r, g, b, a := img.At(x, y).RGBA()
-			for i, v := range [4]uint32{r, g, b, a} {
-				v8 := int(v >> 8)
-				lo[i], hi[i] = min(lo[i], v8), max(hi[i], v8)
+	lo0, lo1, lo2, lo3 := 255, 255, 255, 255
+	hi0, hi1, hi2, hi3 := 0, 0, 0, 0
+	update := func(r, g, b, a int) bool {
+		if r < lo0 {
+			lo0 = r
+		}
+		if r > hi0 {
+			hi0 = r
+		}
+		if g < lo1 {
+			lo1 = g
+		}
+		if g > hi1 {
+			hi1 = g
+		}
+		if b < lo2 {
+			lo2 = b
+		}
+		if b > hi2 {
+			hi2 = b
+		}
+		if a < lo3 {
+			lo3 = a
+		}
+		if a > hi3 {
+			hi3 = a
+		}
+		return hi0-lo0 > flatRange || hi1-lo1 > flatRange || hi2-lo2 > flatRange || hi3-lo3 > flatRange
+	}
+	switch m := img.(type) {
+	case *image.NRGBA:
+		w := box.Dx()
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			off := m.PixOffset(box.Min.X, y)
+			row := m.Pix[off : off+w*4]
+			for i := 0; i < len(row); i += 4 {
+				r, g, b, a := int(row[i]), int(row[i+1]), int(row[i+2]), int(row[i+3])
+				if a != 255 {
+					a16 := uint32(a) | uint32(a)<<8
+					r = int(((uint32(r) | uint32(r)<<8) * a16 / 0xffff) >> 8)
+					g = int(((uint32(g) | uint32(g)<<8) * a16 / 0xffff) >> 8)
+					b = int(((uint32(b) | uint32(b)<<8) * a16 / 0xffff) >> 8)
+				}
+				if update(r, g, b, a) {
+					return false, nil
+				}
 			}
 		}
-	}
-	for i := range lo {
-		if hi[i]-lo[i] > flatRange {
-			return false, nil
+	case *image.RGBA:
+		w := box.Dx()
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			off := m.PixOffset(box.Min.X, y)
+			row := m.Pix[off : off+w*4]
+			for i := 0; i < len(row); i += 4 {
+				if update(int(row[i]), int(row[i+1]), int(row[i+2]), int(row[i+3])) {
+					return false, nil
+				}
+			}
+		}
+	default:
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			for x := box.Min.X; x < box.Max.X; x++ {
+				r, g, b, a := img.At(x, y).RGBA()
+				if update(int(r>>8), int(g>>8), int(b>>8), int(a>>8)) {
+					return false, nil
+				}
+			}
 		}
 	}
 	return true, nil

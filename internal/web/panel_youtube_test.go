@@ -14,6 +14,7 @@ import (
 // client fields open behind "Usar um cliente Google próprio" and close again.
 // Without it, the fields show straight away, as before.
 func TestPanelYouTubeBuiltInClient(t *testing.T) {
+	parallelChromeTest(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
 	tab := chrome(t)
@@ -45,6 +46,7 @@ func TestPanelYouTubeBuiltInClient(t *testing.T) {
 // program to open Google's page and links to it while the login waits. With a
 // tab, it does neither.
 func TestPanelYouTubeConnectWithoutATab(t *testing.T) {
+	parallelChromeTest(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
 	tab := chrome(t)

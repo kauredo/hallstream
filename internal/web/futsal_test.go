@@ -47,6 +47,7 @@ func fouls(t *testing.T, s *Server, team string, n int) {
 
 // The scorer's page for futsal: halves, fouls and "Livre", the length steps, and extra time's own 5:00.
 func TestMarcarPageFutsal(t *testing.T) {
+	parallelChromeTest(t)
 	s := sportServer(t, newServerFiles(t, assets.FS), "futsal")
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
@@ -137,6 +138,7 @@ func TestMarcarPageFutsal(t *testing.T) {
 
 // Basketball's page: the penalty word, timeouts, the clock sheet, the undo row and "Período anterior".
 func TestMarcarPageBasketballKeepsBonus(t *testing.T) {
+	parallelChromeTest(t)
 	s := sportServer(t, newServerFiles(t, assets.FS), "basketball")
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
@@ -259,6 +261,7 @@ func TestMarcarPageBasketballKeepsBonus(t *testing.T) {
 
 // The scoreboard's foul pips and penalty word per sport, read from the page.
 func TestOverlayFoulPips(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)

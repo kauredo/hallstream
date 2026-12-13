@@ -23,6 +23,7 @@ import (
 // with its time, tapping it opens the number field and "Acabou", and a team holds
 // three.
 func TestMarcarPageHandball(t *testing.T) {
+	parallelChromeTest(t)
 	s := sportServer(t, newServerFiles(t, assets.FS), "handball")
 	for _, a := range []source.Action{{Do: "period_length", Tenths: 18000}, {Do: "new_game"}} {
 		if err := s.Manual.Do(a); err != nil {
@@ -228,6 +229,7 @@ const readCells = `JSON.stringify(["home", "away"].map((t) => {
 // returns and, once typed, that player's number; the last 10 seconds are
 // tinted; no one out draws nothing; and other sports keep their fouls cells.
 func TestOverlaySuspensions(t *testing.T) {
+	parallelChromeTest(t)
 	s := newServerFiles(t, assets.FS)
 	var body []byte
 	mux := http.NewServeMux()
@@ -303,6 +305,7 @@ func TestOverlaySuspensions(t *testing.T) {
 // The handball bug, with its wider cell, stays inside the frame in every look and
 // corner at the largest size and the smallest margin.
 func TestOverlayHandballBugStaysInFrame(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -329,6 +332,7 @@ func TestOverlayHandballBugStaysInFrame(t *testing.T) {
 // 4 px from its edge, and
 // handball's bug stays within basketball's width + 10%.
 func TestOverlayHandballSuspensionsFit(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)

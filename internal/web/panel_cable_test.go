@@ -26,6 +26,7 @@ func cablePanel(t *testing.T, query string) context.Context {
 
 // Picking the cable opens its console and port under it, and choosing a port saves input "serial".
 func TestPanelCablePicked(t *testing.T) {
+	parallelChromeTest(t)
 	tab := cablePanel(t, "")
 	if err := until(tab, `!document.querySelector("#cxPort")`); err != nil {
 		t.Fatalf("the cable fields show for the box: %v", err)
@@ -43,6 +44,7 @@ func TestPanelCablePicked(t *testing.T) {
 
 // Each state of the cable draws its own line: what is read, the next step, or why.
 func TestPanelCableStates(t *testing.T) {
+	parallelChromeTest(t)
 	for state, want := range map[string]string{
 		"lendo":    `p.textContent.startsWith("A ler a consola · ") && !!row.querySelector(".dot.on")`,
 		"aberta":   `p.textContent === "A porta está aberta, mas a consola não envia nada. Carregue uma vez em STOP na consola." && !!row.querySelector(".dot.wait") && p.classList.contains("wait")`,

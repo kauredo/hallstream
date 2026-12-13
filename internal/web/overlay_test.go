@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,11 +34,50 @@ const (
 	done     = "overlay test done"
 )
 
-var errChromeSlow = errors.New("Chrome did not start within a minute")
+var (
+	errChromeSlow = errors.New("Chrome did not start within a minute")
 
-// chrome starts a headless Chrome and returns a tab in it.
-func chrome(t *testing.T) context.Context {
-	t.Helper()
+	// One headless Chrome process is shared across the package; each test gets
+	// its own tab and closes it on cleanup, avoiding ~40 browser launches.
+	sharedChromeMu    sync.Mutex
+	sharedChromeInit  bool
+	sharedChromeCtx   context.Context
+	sharedChromeStop  context.CancelFunc
+	sharedChromeAlloc context.CancelFunc
+	sharedChromeErr   error
+
+	// Limit concurrent tabs so parallel tests don't overwhelm small CI runners.
+	chromeTabSlots = make(chan struct{}, min(max(runtime.GOMAXPROCS(0), 2), 6))
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	closeSharedChrome()
+	os.Exit(code)
+}
+
+func closeSharedChrome() {
+	sharedChromeMu.Lock()
+	defer sharedChromeMu.Unlock()
+	if sharedChromeStop != nil {
+		sharedChromeStop()
+		sharedChromeStop = nil
+	}
+	if sharedChromeAlloc != nil {
+		sharedChromeAlloc()
+		sharedChromeAlloc = nil
+	}
+	sharedChromeCtx = nil
+	sharedChromeInit = false
+	sharedChromeErr = nil
+}
+
+func ensureSharedChrome() (context.Context, error) {
+	sharedChromeMu.Lock()
+	defer sharedChromeMu.Unlock()
+	if sharedChromeInit {
+		return sharedChromeCtx, sharedChromeErr
+	}
 	// No sandbox: CI runners and containers often cannot give Chrome one, and
 	// the only pages opened here are this program's own.
 	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox, chromedp.WindowSize(1920, 1080))
@@ -44,11 +85,10 @@ func chrome(t *testing.T) context.Context {
 	// answers would hold the whole package until go test's 10-minute alarm.
 	// A busy CI runner sometimes leaves one launch hanging, so a second gets
 	// its own minute.
-	var tab context.Context
 	var err error
 	for try := 1; ; try++ {
 		alloc, stopAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
-		ctx, stopTab := chromedp.NewContext(alloc)
+		ctx, stopBrowser := chromedp.NewContext(alloc)
 		started := make(chan error, 1)
 		go func() { started <- chromedp.Do(ctx) }()
 		select {
@@ -56,24 +96,57 @@ func chrome(t *testing.T) context.Context {
 		case <-time.After(time.Minute):
 			err = errChromeSlow
 		}
-		if err != errChromeSlow {
-			t.Cleanup(stopAlloc)
-			t.Cleanup(stopTab)
-			tab = ctx
-			break
+		if err == nil {
+			sharedChromeCtx = ctx
+			sharedChromeStop = stopBrowser
+			sharedChromeAlloc = stopAlloc
+			sharedChromeInit = true
+			return ctx, nil
 		}
-		stopTab()
+		stopBrowser()
 		stopAlloc()
-		if try == 2 {
-			t.Fatal("Chrome did not start within a minute, twice")
+		if err != errChromeSlow || try == 2 {
+			if err == errChromeSlow {
+				err = errors.New("Chrome did not start within a minute, twice")
+			}
+			sharedChromeErr = err
+			sharedChromeInit = true
+			return nil, err
 		}
 	}
+}
+
+// parallelChromeTest marks t parallel and bounds concurrent Chrome tests
+// across the package. Call once at the start of a Chrome test function.
+func parallelChromeTest(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	if os.Getenv("HALLSTREAM_SKIP_CHROME") != "" {
+		t.Skip("HALLSTREAM_SKIP_CHROME is set")
+	}
+	chromeTabSlots <- struct{}{}
+	t.Cleanup(func() { <-chromeTabSlots })
+}
+
+// chrome opens a new tab in the shared headless Chrome browser.
+func chrome(t *testing.T) context.Context {
+	t.Helper()
+	if os.Getenv("HALLSTREAM_SKIP_CHROME") != "" {
+		t.Skip("HALLSTREAM_SKIP_CHROME is set")
+	}
+	browserCtx, err := ensureSharedChrome()
 	if errors.Is(err, exec.ErrNotFound) {
 		t.Skip("no Chrome on this machine")
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	// The browser lives as long as tab, so the time limit goes on a child.
+	tab, stopTab := chromedp.NewContext(browserCtx)
+	t.Cleanup(func() {
+		// Synchronously close the tab so any EventSource ends before httptest.Server.Close.
+		_ = chromedp.Cancel(tab)
+		stopTab()
+	})
+	// The tab lives as long as tab, so the time limit goes on a child.
 	limited, cancel := context.WithTimeout(tab, 2*time.Minute)
 	t.Cleanup(cancel)
 	return limited
@@ -82,7 +155,7 @@ func chrome(t *testing.T) context.Context {
 // until waits for a JavaScript expression to turn true in the tab.
 func until(tab context.Context, expr string) error {
 	return chromedp.Do(tab, chromedp.Poll[chromedp.Void](expr,
-		chromedp.WithPollingInterval(50*time.Millisecond), chromedp.WithPollingTimeout(20*time.Second)))
+		chromedp.WithPollingInterval(15*time.Millisecond), chromedp.WithPollingTimeout(20*time.Second)))
 }
 
 // problems reads what the page wrote to the console since messages was
@@ -108,7 +181,10 @@ func problems(t *testing.T, tab context.Context, messages iter.Seq2[chromedp.Con
 }
 
 func TestOverlayRendersEveryFixture(t *testing.T) {
-	tab := chrome(t)
+	t.Parallel()
+	if os.Getenv("HALLSTREAM_SKIP_CHROME") != "" {
+		t.Skip("HALLSTREAM_SKIP_CHROME is set")
+	}
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
 	names, err := fs.Glob(assets.FS, "overlay/fixtures/*.json")
@@ -121,27 +197,40 @@ func TestOverlayRendersEveryFixture(t *testing.T) {
 		t.Fatalf("no fixtures in the sport folders: %v", err)
 	}
 	names = append(names, more...)
-	for _, name := range names {
-		t.Run(strings.TrimSuffix(strings.TrimPrefix(name, "overlay/fixtures/"), ".json"), func(t *testing.T) {
-			data, _ := fs.ReadFile(assets.FS, name)
-			var st struct{ Screen struct{ Current string } }
-			if err := json.Unmarshal(data, &st); err != nil || st.Screen.Current == "" {
-				t.Fatalf("fixture has no screen.current: %v", err)
-			}
-			messages := chromedp.Console(tab)
-			if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/overlay?anim=0&state=/"+name)); err != nil {
-				t.Fatal(err)
-			}
-			// render sets data-screen last, so a state it chokes on never gets there.
-			if err := until(tab, fmt.Sprintf(screenIs, st.Screen.Current)+` && [...document.images].every((i) => i.complete)`); err != nil {
-				got, _ := chromedp.Run(tab, chromedp.Evaluate[string](`document.documentElement.dataset.screen || ""`))
-				t.Errorf("data-screen is %q, want %q (%v)", got, st.Screen.Current, err)
-			}
-			errs := problems(t, tab, messages, func(m chromedp.ConsoleMessage) bool {
-				return m.Type == chromedp.ConsoleError || m.IsException()
-			})
-			if len(errs) > 0 {
-				t.Errorf("console errors:\n%s", strings.Join(errs, "\n"))
+	workers := min(len(names), cap(chromeTabSlots))
+	chunks := make([][]string, workers)
+	for i, name := range names {
+		chunks[i%workers] = append(chunks[i%workers], name)
+	}
+	for wi, chunk := range chunks {
+		t.Run(fmt.Sprintf("worker-%d", wi), func(t *testing.T) {
+			t.Parallel()
+			chromeTabSlots <- struct{}{}
+			t.Cleanup(func() { <-chromeTabSlots })
+			tab := chrome(t)
+			for _, name := range chunk {
+				t.Run(strings.TrimSuffix(strings.TrimPrefix(name, "overlay/fixtures/"), ".json"), func(t *testing.T) {
+					data, _ := fs.ReadFile(assets.FS, name)
+					var st struct{ Screen struct{ Current string } }
+					if err := json.Unmarshal(data, &st); err != nil || st.Screen.Current == "" {
+						t.Fatalf("fixture has no screen.current: %v", err)
+					}
+					messages := chromedp.Console(tab)
+					if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/overlay?anim=0&state=/"+name)); err != nil {
+						t.Fatal(err)
+					}
+					// render sets data-screen last, so a state it chokes on never gets there.
+					if err := until(tab, fmt.Sprintf(screenIs, st.Screen.Current)+` && [...document.images].every((i) => i.complete)`); err != nil {
+						got, _ := chromedp.Run(tab, chromedp.Evaluate[string](`document.documentElement.dataset.screen || ""`))
+						t.Errorf("data-screen is %q, want %q (%v)", got, st.Screen.Current, err)
+					}
+					errs := problems(t, tab, messages, func(m chromedp.ConsoleMessage) bool {
+						return m.Type == chromedp.ConsoleError || m.IsException()
+					})
+					if len(errs) > 0 {
+						t.Errorf("console errors:\n%s", strings.Join(errs, "\n"))
+					}
+				})
 			}
 		})
 	}
@@ -149,30 +238,41 @@ func TestOverlayRendersEveryFixture(t *testing.T) {
 
 // Every style draws every screen kind without an error, and puts its name on <html>.
 func TestOverlayStyles(t *testing.T) {
-	tab := chrome(t)
+	t.Parallel()
+	if os.Getenv("HALLSTREAM_SKIP_CHROME") != "" {
+		t.Skip("HALLSTREAM_SKIP_CHROME is set")
+	}
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
+	fxs := []string{"marcador", "marcador-12", "rodape-fotos", "rodape-comentador", "abertura", "plantel", "desconto", "intervalo", "final", "apoiantes", "proximo-casa", "voltamos", "volleyball/marcador", "volleyball/final", "futsal/marcador", "futsal/marcador-faltas", "futsal/intervalo", "futsal/final-prolongamento", "handball/marcador-exclusoes", "handball/final", "soccer/marcador-cartoes", "soccer/rodape-substituicao"}
 	for _, style := range store.Styles {
-		for _, fx := range []string{"marcador", "marcador-12", "rodape-fotos", "rodape-comentador", "abertura", "plantel", "desconto", "intervalo", "final", "apoiantes", "proximo-casa", "voltamos", "volleyball/marcador", "volleyball/final", "futsal/marcador", "futsal/marcador-faltas", "futsal/intervalo", "futsal/final-prolongamento", "handball/marcador-exclusoes", "handball/final", "soccer/marcador-cartoes", "soccer/rodape-substituicao"} {
-			t.Run(style+"/"+fx, func(t *testing.T) {
-				messages := chromedp.Console(tab)
-				if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/overlay?anim=0&style="+style+"&state=/overlay/fixtures/"+fx+".json")); err != nil {
-					t.Fatal(err)
-				}
-				if err := until(tab, `document.documentElement.dataset.style === "`+style+`" && document.documentElement.dataset.screen !== undefined`); err != nil {
-					t.Fatal(err)
-				}
-				if errs := problems(t, tab, messages, func(m chromedp.ConsoleMessage) bool { return m.Type == chromedp.ConsoleError || m.IsException() }); len(errs) > 0 {
-					t.Errorf("console errors:\n%s", strings.Join(errs, "\n"))
-				}
-			})
-		}
+		t.Run(style, func(t *testing.T) {
+			t.Parallel()
+			chromeTabSlots <- struct{}{}
+			t.Cleanup(func() { <-chromeTabSlots })
+			tab := chrome(t)
+			for _, fx := range fxs {
+				t.Run(fx, func(t *testing.T) {
+					messages := chromedp.Console(tab)
+					if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/overlay?anim=0&style="+style+"&state=/overlay/fixtures/"+fx+".json")); err != nil {
+						t.Fatal(err)
+					}
+					if err := until(tab, `document.documentElement.dataset.style === "`+style+`" && document.documentElement.dataset.screen !== undefined`); err != nil {
+						t.Fatal(err)
+					}
+					if errs := problems(t, tab, messages, func(m chromedp.ConsoleMessage) bool { return m.Type == chromedp.ConsoleError || m.IsException() }); len(errs) > 0 {
+						t.Errorf("console errors:\n%s", strings.Join(errs, "\n"))
+					}
+				})
+			}
+		})
 	}
 }
 
 // SYSTEM-R8 took the strips from under the emblem tiles; the scoreboard rows
 // left a grey stub under the visitor's in every look.
 func TestOverlayScoreboardTilesHaveNoStrip(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -206,6 +306,7 @@ func TestOverlayScoreboardTilesHaveNoStrip(t *testing.T) {
 
 // The overlay names the game's sport on <html>, and only basketball gets the court-lined stand-in hall.
 func TestOverlaySportArt(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -229,7 +330,10 @@ func TestOverlaySportArt(t *testing.T) {
 // margin, in every style: both stay inside the frame and never cover each other, and the
 // credit and the sponsor corner only show where they cover neither.
 func TestOverlayPlaces(t *testing.T) {
-	tab := chrome(t)
+	t.Parallel()
+	if os.Getenv("HALLSTREAM_SKIP_CHROME") != "" {
+		t.Skip("HALLSTREAM_SKIP_CHROME is set")
+	}
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
 	const check = `(() => {
@@ -247,32 +351,39 @@ func TestOverlayPlaces(t *testing.T) {
 		return bad.join(', ');
 	})()`
 	for _, style := range store.Styles {
-		for _, bug := range store.BugPositions {
-			for _, side := range store.LowerThirds {
-				t.Run(style+"/"+bug+"/"+side, func(t *testing.T) {
-					u := srv.URL + "/overlay?anim=0&style=" + style + "&bug=" + bug + "&lt=" + side + "&scale=125&margin=32&state=/overlay/fixtures/rodape-fotos.json"
-					if err := chromedp.Do(tab, chromedp.Navigate(u)); err != nil {
-						t.Fatal(err)
-					}
-					if err := until(tab, `document.documentElement.dataset.bugX !== undefined && [...document.images].every((i) => i.complete)`); err != nil {
-						t.Fatal(err)
-					}
-					bad, err := chromedp.Run(tab, chromedp.Evaluate[string](check))
-					if err != nil {
-						t.Fatal(err)
-					}
-					if bad != "" {
-						t.Error(bad)
-					}
-				})
+		t.Run(style, func(t *testing.T) {
+			t.Parallel()
+			chromeTabSlots <- struct{}{}
+			t.Cleanup(func() { <-chromeTabSlots })
+			tab := chrome(t)
+			for _, bug := range store.BugPositions {
+				for _, side := range store.LowerThirds {
+					t.Run(bug+"/"+side, func(t *testing.T) {
+						u := srv.URL + "/overlay?anim=0&style=" + style + "&bug=" + bug + "&lt=" + side + "&scale=125&margin=32&state=/overlay/fixtures/rodape-fotos.json"
+						if err := chromedp.Do(tab, chromedp.Navigate(u)); err != nil {
+							t.Fatal(err)
+						}
+						if err := until(tab, `document.documentElement.dataset.bugX !== undefined && [...document.images].every((i) => i.complete)`); err != nil {
+							t.Fatal(err)
+						}
+						bad, err := chromedp.Run(tab, chromedp.Evaluate[string](check))
+						if err != nil {
+							t.Fatal(err)
+						}
+						if bad != "" {
+							t.Error(bad)
+						}
+					})
+				}
 			}
-		}
+		})
 	}
 }
 
 // The credit shows where the bottom-right corner is free, and only with
 // game.credit on (or missing, from an older program).
 func TestOverlayCredit(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -309,6 +420,7 @@ func TestOverlayCredit(t *testing.T) {
 // lower third off marcador and nada; full screens and desconto still show.
 // The same state without obs draws them all.
 func TestOverlayCleanCamera(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -333,10 +445,10 @@ func TestOverlayCleanCamera(t *testing.T) {
 			if err := until(tab, `document.documentElement.dataset.screen !== undefined && [...document.images].every((i) => i.complete)`); err != nil {
 				t.Fatal(err)
 			}
-			// What shows must hold for a second (20 polls), past every fade, before it counts.
-			if err := until(tab, `(() => { const v = `+shown+`, p = window.shownWas;
-				if (!p || p.v !== v) { window.shownWas = { v, n: 0 }; return false; }
-				return ++p.n >= 20; })()`); err != nil {
+			// What shows must hold for a second, past every fade, before it counts.
+			if err := until(tab, `(() => { const v = `+shown+`, p = window.shownWas, now = performance.now();
+				if (!p || p.v !== v) { window.shownWas = { v, t: now }; return false; }
+				return now - p.t >= 1000; })()`); err != nil {
 				t.Fatal(err)
 			}
 			got, err := chromedp.Run(tab, chromedp.Evaluate[string](shown))
@@ -351,6 +463,7 @@ func TestOverlayCleanCamera(t *testing.T) {
 }
 
 func TestOverlayDotWhenTheProgramStops(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	s := newServerFiles(t, assets.FS)
 	s.State.SetBox(true) // a lost box turns the same dot on
@@ -402,6 +515,7 @@ func TestOverlayDotWhenTheProgramStops(t *testing.T) {
 }
 
 func TestPanelOpensOnAFreshFolder(t *testing.T) {
+	parallelChromeTest(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
 	tab := chrome(t) // after the server, so the panel's event stream ends before the server closes
@@ -434,6 +548,7 @@ func TestPanelOpensOnAFreshFolder(t *testing.T) {
 // counts (a second yellow is both), the added time under the clock, and the
 // lower third under the tab of the team the card is for.
 func TestOverlaySoccerCards(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -507,6 +622,7 @@ func TestOverlaySoccerCards(t *testing.T) {
 // document.fonts.ready resolved asks for fonts that land later. Names fitted with the fallback font must be
 // fitted again, or two renders of the same state differ by the load order.
 func TestOverlayRefitsNamesWhenAFontLandsLate(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	for _, style := range []string{"classico", "cor", "pavilhao"} {
 		t.Run(style, func(t *testing.T) {
@@ -563,6 +679,7 @@ func TestOverlayRefitsNamesWhenAFontLandsLate(t *testing.T) {
 // Placa's away marks turn ink when the away colour is too light for the white plate, and the other
 // looks never show them.
 func TestOverlayTimeoutMarks(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -603,6 +720,7 @@ func TestOverlayTimeoutMarks(t *testing.T) {
 // Pavilhão puts the visitor's crest on the visitor's colour and keeps its score black; a missing,
 // neutral or club-like colour gives a black crest too.
 func TestOverlayPavilhaoAwayCrest(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -633,6 +751,7 @@ func TestOverlayPavilhaoAwayCrest(t *testing.T) {
 
 // With the box gone the grey dot shows on the scoreboard, on top of every cell.
 func TestOverlayDeadLinkDotShows(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -673,6 +792,7 @@ func TestOverlayDeadLinkDotShows(t *testing.T) {
 // Placa fits a three-digit score in its cell and keeps the clock panel's width when the clock shows
 // tenths; on Placa and Pavilhão a sets sport names the current set over the names and heads the set list PARCIAIS.
 func TestOverlayPlateAndCourtBugs(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
@@ -727,6 +847,7 @@ func TestOverlayPlateAndCourtBugs(t *testing.T) {
 // inset keeps its corner and the bug, the lower third, the sponsor corner
 // and the credit never cover it.
 func TestOverlayInset(t *testing.T) {
+	parallelChromeTest(t)
 	tab := chrome(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestPanelCameraList(t *testing.T) {
+	parallelChromeTest(t)
 	tab := settingsPanel(t, "&cams=vdo")
 	if err := until(tab, `document.querySelectorAll("#dCams .cam-row").length === 3 && document.querySelectorAll("#dCams .cx-qr img").length === 1 &&
 		!!document.querySelector('[data-act="cam-add"]') && document.querySelector("#dCams .cam-row:nth-child(2) .cam-net") !== null`); err != nil {
@@ -42,6 +43,7 @@ func TestPanelCameraList(t *testing.T) {
 
 // The wizard's OBS step offers another camera once Configurar OBS worked, on the PC only.
 func TestPanelWizardAnotherCamera(t *testing.T) {
+	parallelChromeTest(t)
 	open := func(query string) context.Context {
 		srv := httptest.NewServer(newServerFiles(t, assets.FS))
 		t.Cleanup(srv.Close)

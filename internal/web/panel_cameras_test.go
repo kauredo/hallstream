@@ -36,6 +36,7 @@ func click(t *testing.T, tab context.Context, selector string) {
 }
 
 func TestPanelCameras(t *testing.T) {
+	parallelChromeTest(t)
 	tab := cameraPanel(t, "&cams=3&live=2")
 	if err := until(tab, `document.querySelectorAll("#cams .cam").length === 3 && document.querySelector('[data-cam="2"]').getAttribute("aria-pressed") === "true"`); err != nil {
 		t.Fatalf("three buttons with camera 2 on air: %v", err)
@@ -49,6 +50,7 @@ func TestPanelCameras(t *testing.T) {
 // Four buttons sit in one row on a wide screen and two by two on a phone,
 // never cut and never three plus one.
 func TestPanelFourCameras(t *testing.T) {
+	parallelChromeTest(t)
 	for _, c := range []struct {
 		width int
 		rows  string
@@ -82,6 +84,7 @@ func TestPanelFourCameras(t *testing.T) {
 }
 
 func TestPanelOneCameraNoCard(t *testing.T) {
+	parallelChromeTest(t)
 	tab := cameraPanel(t, "&cams=1")
 	// The card stays hidden once drawn with the status in.
 	if err := until(tab, `document.querySelector("#camCard").dataset.cams === "1" && document.querySelector("#camCard").hidden`); err != nil {
@@ -94,6 +97,7 @@ func TestPanelOneCameraNoCard(t *testing.T) {
 }
 
 func TestPanelCameraRefused(t *testing.T) {
+	parallelChromeTest(t)
 	tab := cameraPanel(t, "&cams=3&live=1&camerr=1")
 	if err := until(tab, `document.querySelectorAll("#cams .cam").length === 3`); err != nil {
 		t.Fatal(err)
@@ -123,6 +127,7 @@ func settingsPanel(t *testing.T, query string) context.Context {
 }
 
 func TestPanelTimeoutCamera(t *testing.T) {
+	parallelChromeTest(t)
 	tab := settingsPanel(t, "&cams=3&tcam=2")
 	if err := until(tab, `document.querySelector("#dObsTcam").value === "2" && document.querySelectorAll("#dObsTcam option").length === 4`); err != nil {
 		t.Fatalf("camera 2 not chosen: %v", err)
@@ -155,6 +160,7 @@ func TestPanelTimeoutCamera(t *testing.T) {
 }
 
 func TestPanelNadaCamera(t *testing.T) {
+	parallelChromeTest(t)
 	tab := settingsPanel(t, "&cams=3&tcam=2&ncam=3")
 	if err := until(tab, `document.querySelector("#dObsNcam").value === "3" && document.querySelectorAll("#dObsNcam option").length === 4`+
 		` && document.querySelector("#dObsTcam").value === "2"`); err != nil {
@@ -189,6 +195,7 @@ func TestPanelNadaCamera(t *testing.T) {
 }
 
 func TestPanelCameraHealth(t *testing.T) {
+	parallelChromeTest(t)
 	tab := cameraPanel(t, "&cams=3&live=1&health=mixed")
 	if err := until(tab, `[...document.querySelectorAll("#cams .cam-saude")].map(e => e.dataset.state).join() === "ok,no_image,frozen"`+
 		` && document.querySelector('[data-cam="2"] .cam-saude').title !== "" && document.querySelector('[data-cam="1"] .cam-saude').title === ""`+
@@ -209,6 +216,7 @@ func TestPanelCameraHealth(t *testing.T) {
 
 // A server with no camera health in its status draws no health lines.
 func TestPanelCameraHealthAbsent(t *testing.T) {
+	parallelChromeTest(t)
 	tab := cameraPanel(t, "&cams=3&live=1&health=none")
 	if err := until(tab, `document.querySelectorAll("#cams .cam").length === 3 && [...document.querySelectorAll("#cams .cam-saude")].every(e => e.textContent === "" && e.dataset.state === "")`+
 		` && document.querySelector("#camFrames").textContent === ""`); err != nil {
@@ -223,6 +231,7 @@ func TestPanelCameraHealthAbsent(t *testing.T) {
 // Three cameras, then one, then three again: the buttons and their health
 // lines follow the saved list.
 func TestPanelCameraHealthListChanges(t *testing.T) {
+	parallelChromeTest(t)
 	tab := cameraPanel(t, "&cams=3&live=1&health=mixed")
 	lines := `[...document.querySelectorAll("#cams .cam-saude")].map(e => e.dataset.state).join() === "ok,no_image,frozen"`
 	if err := until(tab, lines); err != nil {
@@ -271,6 +280,7 @@ func TestPanelCameraHealthListChanges(t *testing.T) {
 // A status read while a switch runs updates the health lines and leaves
 // "A mudar…" and the disabled buttons alone.
 func TestPanelCameraHealthDuringSwitch(t *testing.T) {
+	parallelChromeTest(t)
 	tab := cameraPanel(t, "&cams=3&live=1&health=ok")
 	if err := until(tab, `document.querySelectorAll("#cams .cam-saude[data-state=ok]").length === 3`); err != nil {
 		t.Fatal(err)
@@ -297,6 +307,7 @@ func TestPanelCameraHealthDuringSwitch(t *testing.T) {
 // The inset row: off and one button per camera, the pick pressed, the
 // camera on air disabled with the reason under the row.
 func TestPanelInset(t *testing.T) {
+	parallelChromeTest(t)
 	tab := cameraPanel(t, "&cams=3&live=1&inset=2")
 	pressed := `[...document.querySelectorAll("#insets button")].filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.dataset.inset).join()`
 	if err := until(tab, `document.querySelectorAll("#insets button").length === 4 && !document.querySelector("#camInset").hidden && `+pressed+` === "2"`); err != nil {

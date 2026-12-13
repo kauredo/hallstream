@@ -19,6 +19,7 @@ func evalJS(t *testing.T, tab context.Context, js string) {
 
 // A camera's name with markup in it stays text everywhere the panel shows it.
 func TestPanelCameraLabelEscaped(t *testing.T) {
+	parallelChromeTest(t)
 	tab := settingsPanel(t, "&cams=vdo")
 	if err := until(tab, `document.querySelectorAll("#dCams .cam-row").length === 3`); err != nil {
 		t.Fatal(err)
@@ -39,6 +40,7 @@ func TestPanelCameraLabelEscaped(t *testing.T) {
 
 // A saved phone shows its push link, fetched behind the PIN, with Copiar.
 func TestPanelPhoneLink(t *testing.T) {
+	parallelChromeTest(t)
 	tab := settingsPanel(t, "&cams=vdo")
 	if err := until(tab, `(document.querySelector("#dCamLink2") || {}).value === "https://vdo.ninja/?push=mockmockmockmockmock&webcam&autostart&facing=rear&quality=0&audiodevice=0" &&
 		!!document.querySelector('#dCams .cam-row:nth-child(2) [data-act="cam-copy"]')`); err != nil {
@@ -48,6 +50,7 @@ func TestPanelPhoneLink(t *testing.T) {
 
 // With OBS not answering, the server keeps no list, and the rows stay as typed.
 func TestPanelUnsavedListStays(t *testing.T) {
+	parallelChromeTest(t)
 	tab := settingsPanel(t, "&cams=1&setupfail=noobs")
 	click(t, tab, `[data-act="cam-add"]`)
 	if err := until(tab, `!!document.querySelector("#dCam2") && !!document.querySelector("#dCamNome2")`); err != nil {
@@ -64,6 +67,7 @@ func TestPanelUnsavedListStays(t *testing.T) {
 
 // Seguinte with a new camera row not saved says so and stays on the step.
 func TestPanelWizardUnsavedCamera(t *testing.T) {
+	parallelChromeTest(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
 	tab := chrome(t)
@@ -83,6 +87,7 @@ func TestPanelWizardUnsavedCamera(t *testing.T) {
 // "Mostrar marcador" is on for a new camera, saves with the list and moves
 // with its camera when another is taken out.
 func TestPanelCameraShowSwitch(t *testing.T) {
+	parallelChromeTest(t)
 	tab := settingsPanel(t, "&cams=3")
 	if err := until(tab, `document.querySelectorAll("#dCams [data-cam-show]").length === 3 &&
 		[...document.querySelectorAll("#dCams [data-cam-show]")].map(i => i.checked).join() === "true,true,false"`); err != nil {

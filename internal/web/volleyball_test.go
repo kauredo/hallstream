@@ -114,6 +114,7 @@ func TestAnotherGameForgetsAVolleyballMatch(t *testing.T) {
 // The scorer's page for volleyball: +1 to 25-23, "Set seguinte" lights, the
 // confirm dialog ends the set, the serve toggles.
 func TestMarcarPageVolleyball(t *testing.T) {
+	parallelChromeTest(t)
 	s := volleyballServer(t, newServerFiles(t, assets.FS))
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)

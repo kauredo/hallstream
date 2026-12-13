@@ -174,6 +174,7 @@ func TestMarcarPageAndQR(t *testing.T) {
 // The real page, from the embedded files: a tap on +2 takes the score over
 // from the console and the page shows it, and Iniciar starts the clock.
 func TestMarcarPageScores(t *testing.T) {
+	parallelChromeTest(t)
 	s := newServerFiles(t, assets.FS)
 	s.Log = func(string) {}
 	s.Manual = source.NewManual(&source.Manual{})
@@ -418,6 +419,7 @@ func soccerScorer(t *testing.T) *Server {
 
 // The scorer's page for soccer: added time, cards, substitutions and "Fim do jogo".
 func TestMarcarSoccerPage(t *testing.T) {
+	parallelChromeTest(t)
 	s := soccerScorer(t)
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)

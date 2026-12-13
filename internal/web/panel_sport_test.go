@@ -15,6 +15,7 @@ import (
 // their sport, "Sub 16" stays bare, a futsal escalão is offered no FPB, and
 // "Guardar" sends the sport.
 func TestPanelSportPerEscalao(t *testing.T) {
+	parallelChromeTest(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
 	tab := chrome(t) // after the server, so the panel's event stream ends before the server closes

@@ -33,6 +33,7 @@ const measure = `(() => {
 // before the fonts and the crest arrive shows a wider score and an empty tile,
 // so the test waits for both and then compares two loads.
 func TestBasketballScreensDrawTheSameEveryTime(t *testing.T) {
+	parallelChromeTest(t)
 	srv := httptest.NewServer(newServerFiles(t, assets.FS))
 	t.Cleanup(srv.Close)
 	tab := chrome(t)

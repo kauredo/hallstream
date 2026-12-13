@@ -53,6 +53,7 @@ const fitOverflow = `(() => {
 // scrolls and no control is cut, with three suspensions a side and a
 // two-line undo row included.
 func TestMarcarPageFits(t *testing.T) {
+	parallelChromeTest(t)
 	basket := sportServer(t, newServerFiles(t, assets.FS), "basketball")
 	futsal := sportServer(t, newServerFiles(t, assets.FS), "futsal")
 	handball := sportServer(t, newServerFiles(t, assets.FS), "handball")

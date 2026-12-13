@@ -26,6 +26,7 @@ func panelAt(t *testing.T, query string) context.Context {
 }
 
 func TestPanelUpdateOffer(t *testing.T) {
+	parallelChromeTest(t)
 	tab := panelAt(t, "&obs=ready&update=1#jogo")
 	if err := until(tab, `!`+offer+`.hidden && document.querySelector("#updateTxt").textContent.includes("9.9.9") &&
 		!document.querySelector('[data-act="up-now"]').hidden && document.querySelector("#updateLink").textContent === I18N["painel.atualizacao.notas"]`); err != nil {
@@ -54,6 +55,7 @@ func TestPanelUpdateOffer(t *testing.T) {
 }
 
 func TestPanelUpdateLater(t *testing.T) {
+	parallelChromeTest(t)
 	tab := panelAt(t, "&obs=ready&update=1#jogo")
 	if err := until(tab, `!`+offer+`.hidden`); err != nil {
 		t.Fatal(err)
@@ -67,6 +69,7 @@ func TestPanelUpdateLater(t *testing.T) {
 
 // Where this copy can't install itself, the box only links to the release.
 func TestPanelUpdateLinkOnly(t *testing.T) {
+	parallelChromeTest(t)
 	for _, q := range []string{"&obs=ready&update=link#jogo", "&obs=ready&update=1&pc=0#jogo"} {
 		tab := panelAt(t, q)
 		if err := until(tab, `!`+offer+`.hidden && document.querySelector('[data-act="up-now"]').hidden &&
@@ -77,6 +80,7 @@ func TestPanelUpdateLinkOnly(t *testing.T) {
 }
 
 func TestPanelUpdateFailed(t *testing.T) {
+	parallelChromeTest(t)
 	tab := panelAt(t, "&obs=ready&update=fail#jogo")
 	if err := until(tab, `!`+offer+`.hidden && document.querySelector("#updateTxt").textContent.includes("9.9.9") &&
 		document.querySelector("#updateTxt").textContent !== I18N["painel.atualizacao.disponivel"].replace("{versao}", "9.9.9") &&
@@ -89,6 +93,7 @@ func TestPanelUpdateFailed(t *testing.T) {
 
 // A refused Atualizar agora says why and the button comes back.
 func TestPanelUpdateRefused(t *testing.T) {
+	parallelChromeTest(t)
 	tab := panelAt(t, "&obs=ready&update=busy#jogo")
 	if err := until(tab, `!`+offer+`.hidden`); err != nil {
 		t.Fatal(err)
@@ -106,6 +111,7 @@ func TestPanelUpdateRefused(t *testing.T) {
 
 // Live, the offer waits for the stream to end.
 func TestPanelUpdateHiddenLive(t *testing.T) {
+	parallelChromeTest(t)
 	tab := panelAt(t, "&obs=live&update=1#ecras")
 	// The text shows the status has drawn the box once, so hidden means live and not "not loaded yet".
 	if err := until(tab, `!document.querySelector("#liveAir").hidden && document.querySelector("#updateTxt").textContent.includes("9.9.9") && `+offer+`.hidden`); err != nil {
@@ -115,6 +121,7 @@ func TestPanelUpdateHiddenLive(t *testing.T) {
 
 // A new install is asked once, before the shortcut question.
 func TestPanelUpdateAskOnce(t *testing.T) {
+	parallelChromeTest(t)
 	for _, answer := range []string{"check-yes", "check-no"} {
 		tab := panelAt(t, "&obs=ready&update=ask#jogo")
 		if err := until(tab, `!document.querySelector("#checkAsk").hidden && document.querySelector("#shortcutAsk").hidden`); err != nil {
@@ -128,6 +135,7 @@ func TestPanelUpdateAskOnce(t *testing.T) {
 }
 
 func TestPanelUpdateDownloading(t *testing.T) {
+	parallelChromeTest(t)
 	tab := panelAt(t, "&obs=ready&update=down#jogo")
 	if err := until(tab, `document.querySelector("#updatePct").textContent === "38%" && document.querySelector("#updateHint").textContent === I18N["painel.atualizacao.a_transferir"] &&
 		document.querySelector("#updateBar").getAttribute("aria-valuenow") === "38" && !document.querySelector("#updateBar").hidden &&
@@ -138,6 +146,7 @@ func TestPanelUpdateDownloading(t *testing.T) {
 
 // One question banner at a time: the shortcut question waits behind the offer.
 func TestPanelUpdateOneBannerAtATime(t *testing.T) {
+	parallelChromeTest(t)
 	tab := panelAt(t, "&obs=ready&update=1#jogo")
 	if err := until(tab, `!`+offer+`.hidden && document.querySelector("#shortcutAsk").hidden`); err != nil {
 		t.Fatalf("both shown: %v", err)
@@ -151,6 +160,7 @@ func TestPanelUpdateOneBannerAtATime(t *testing.T) {
 
 // A phone sees the offer with a line saying where to update.
 func TestPanelUpdateFromPhone(t *testing.T) {
+	parallelChromeTest(t)
 	tab := panelAt(t, "&obs=ready&update=1&pc=0#jogo")
 	if err := until(tab, `document.querySelector("#updateHint").textContent === I18N["painel.atualizacao.no_pc"]`); err != nil {
 		t.Errorf("phone hint: %v", err)

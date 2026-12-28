@@ -37,6 +37,7 @@ func TestPanelFirstRun(t *testing.T) {
 	filled := func(sel string) string {
 		return `getComputedStyle(document.querySelector(` + strconv.Quote(sel) + `)).backgroundColor !== "rgba(0, 0, 0, 0)"`
 	}
+	want("the banner links both downloads", `document.querySelectorAll('#setupAsk a[target="_blank"][href="https://obsproject.com"], #setupAsk a[target="_blank"][href="https://droidcam.app/obs/"]').length === 2`)
 	want("one filled button, the setup's", filled("#setupAsk .btn.primary")+` && !(`+filled("#jNewGroup .btn.primary")+`)`)
 	click(t, tab, `#jNewGroup [type="submit"]`)
 	want("an empty name is refused", `document.querySelector("#jNewGroup .msg.err")?.textContent.length > 0`)
@@ -53,10 +54,10 @@ func TestPanelFirstRun(t *testing.T) {
 	want("on, with a PIN and an address", `/\b\d{4}\b/.test(document.querySelector("#cxPhone b")?.textContent) && !!document.querySelector("#cxPhone .cx-qr")`)
 
 	open("case=3&input=manual&lan=restart#caixa")
-	want("no code before the restart", `document.querySelector("#cxPhone")?.textContent.includes("Depois, aparece o código QR.") && document.querySelectorAll("#cxPhone ol li").length === 3 && !document.querySelector("#cxPhone img")`)
+	want("no code before the restart", `document.querySelector("#cxPhone")?.textContent.includes("Depois, o código QR está no separador Marcação.") && document.querySelectorAll("#cxPhone ol li").length === 3 && !document.querySelector("#cxPhone img")`)
 
 	open("case=12&input=manual&lan=restart#definicoes")
-	want("Definições promises an address", `document.querySelector("#dPhoneNet")?.textContent.includes("Depois, aparece o endereço.") && document.querySelectorAll("#dPhoneNet ol li").length === 3`)
+	want("Definições promises an address", `document.querySelector("#dPhoneNet")?.textContent.includes("Depois, o endereço está no separador Definições.") && document.querySelectorAll("#dPhoneNet ol li").length === 3`)
 
 	open("case=6&act=wz&n=2&input=manual#inicio")
 	lead := `document.querySelector("#wzNav .btn.primary")?`
@@ -89,6 +90,8 @@ func TestPanelFirstRun(t *testing.T) {
 	want("one import at a time", `!!document.querySelector("#wzHead .wz-state.st-wait") && document.querySelector('[data-wz-act="club"]').disabled && document.querySelector("#wClubSearch").disabled`)
 	want("typing meanwhile", `(document.querySelector("#wHome").value = "Novo nome", true)`)
 	want("the end keeps it", `document.querySelector("#wzBody .wz-list").textContent.includes("2 escalões") && !document.querySelector('[data-wz-act="club"]').disabled && document.querySelector("#wHome").value === "Novo nome"`)
+	// Undone, or the next navigation stops on the reload warning.
+	want("undone", `(document.querySelector("#wHome").value = document.querySelector("#wHome").defaultValue, true)`)
 
 	// A poll that saw the import running must not wipe what it said when it ended.
 	open("case=14&fpb=partial#inicio")
@@ -115,8 +118,8 @@ func TestPanelFirstRun(t *testing.T) {
 
 	for _, c := range []struct{ fpb, want string }{
 		{"", `document.querySelector("#wzBody .wz-list").textContent.includes("2 escalões")`},
-		{"off", `document.querySelector("#wzHead .wz-why.bad")?.textContent.includes("O clube ficou guardado. Não consegui falar com a FPB. Confirme a internet. Depois carregue")`},
-		{"none", `document.querySelector("#wzHead .wz-why.bad")?.textContent.includes("não tem equipas com esse nome")`},
+		{"off", `document.querySelector("#wzSaveMsg")?.textContent.includes("O clube ficou guardado. Não consegui falar com a FPB. Confirme a internet. Depois carregue")`},
+		{"none", `document.querySelector("#wzSaveMsg")?.textContent.includes("não tem equipas com esse nome")`},
 	} {
 		open("case=5&fpb=" + c.fpb + "#inicio")
 		want("the club step", `(document.querySelector('[data-wz="1"]')?.click(), !!document.querySelector("#wClubSearch"))`)
@@ -125,4 +128,72 @@ func TestPanelFirstRun(t *testing.T) {
 		want("fpb="+c.fpb, c.want)
 		want("Seguinte stays free", `!document.querySelector('#wzNav [data-wz="2"]').disabled`)
 	}
+}
+
+// After "Criar" the opponent comes first with one save in sight, an import error
+// is written once, and a changed step asks before a reload drops it.
+func TestPanelFirstRunSecondPass(t *testing.T) {
+	parallelChromeTest(t)
+	srv := httptest.NewServer(newServerFiles(t, assets.FS))
+	t.Cleanup(srv.Close)
+	tab := chrome(t)
+	want := func(step, js string) {
+		t.Helper()
+		if err := until(tab, js); err != nil {
+			t.Errorf("%s: %v", step, err)
+		}
+	}
+	create := func(width, height int64, query string) {
+		t.Helper()
+		if err := chromedp.Do(tab, chromedp.EmulateViewport(width, height), chromedp.Navigate(srv.URL+"/painel?mock=1&grupos=0&"+query)); err != nil {
+			t.Fatal(err)
+		}
+		want("a team by hand", `!!document.querySelector("#jNewGroupName") && (document.querySelector("#jNewGroupName").value = "Seniores", document.querySelector('#jNewGroup [type="submit"]').click(), true)`)
+		want("made", `!!document.querySelector("#jName") && !!document.querySelector("#jFixtures details.fx-add")`)
+	}
+
+	create(1440, 900, "case=1#jogo")
+	want("the opponent before the calendar", `!!(document.querySelector("#jName").compareDocumentPosition(document.querySelector("#jFixtures")) & Node.DOCUMENT_POSITION_FOLLOWING)`)
+	want("no second save open", `!document.querySelector("#jFixtures details.fx-add").open`)
+	want("the closed form shows it opens", `getComputedStyle(document.querySelector("#jFixtures .fx-add > summary")).display === "list-item"`)
+	want("save the game", `(document.querySelector("#jName").value = "Ribeira", document.querySelector("#jName").dispatchEvent(new Event("input", { bubbles: true })), document.querySelector('#jogo [data-act="save-game"]').click(), true)`)
+	want("the calendar goes back above", `!!(document.querySelector("#jName").compareDocumentPosition(document.querySelector("#jFixtures")) & Node.DOCUMENT_POSITION_PRECEDING)`)
+
+	create(390, 844, "case=2#jogo")
+	time.Sleep(time.Second) // the squad draws after the focus
+	want("the colours clear of the save bar", `document.querySelector(".colorbtn").getBoundingClientRect().bottom <= document.querySelector("#jogo .savebar").getBoundingClientRect().top`)
+	want("a long name wraps inside the card", `(document.querySelector("#jMade").textContent = "x".repeat(60), document.querySelector("#jMade").scrollWidth <= document.querySelector("#jMade").clientWidth && document.documentElement.scrollWidth <= innerWidth)`)
+	click(t, tab, `#setupAsk [data-act="setup-go"]`)
+	want("steps are rules, not boxes", `getComputedStyle(document.querySelector('[data-wz="3"]')).borderTopWidth === "0px" && getComputedStyle(document.querySelector('[data-wz="3"]')).borderBottomWidth === "3px"`)
+
+	if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/painel?mock=1&case=4#definicoes")); err != nil {
+		t.Fatal(err)
+	}
+	want("the whole of a tall crest", `document.querySelector("#dCrestImg")?.naturalHeight > 0 && document.querySelector("#dCrestImg").getBoundingClientRect().bottom <= document.querySelector(".club-crest").getBoundingClientRect().bottom`)
+
+	if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/painel?mock=1&grupos=0&case=3&fpb=off#inicio")); err != nil {
+		t.Fatal(err)
+	}
+	asks := `!window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`
+	want("the club step", `(document.querySelector('[data-wz="1"]')?.click(), !!document.querySelector("#wClubSearch"))`)
+	want("a clean step reloads freely", `!(`+asks+`)`)
+	want("a changed one asks", `(document.querySelector("#wClubSearch").value = "Clube Exemplo", `+asks+`)`)
+	once := `document.querySelector("#tab-inicio").innerText.split("Não consegui falar com a FPB").length === 2`
+	want("save", `(document.querySelector('#wzNav .btn.primary').click(), true)`)
+	want("the error beside the button", `document.querySelector("#wzSaveMsg")?.textContent.includes("FPB")`)
+	want("said once", once+` && !!document.querySelector("#wzHead .wz-state.st-bad")`)
+	// An edit hides "Guardar o clube" and its message, so the step's title says it again.
+	want("an edit keeps the error on screen", `(document.querySelector("#wHome").value = "Vale Novo", document.querySelector("#wHome").dispatchEvent(new Event("input", { bubbles: true })), document.querySelector("#wzHead .wz-why.bad")?.textContent.includes("FPB"))`)
+	want("undone", `(document.querySelector("#wHome").value = document.querySelector("#wHome").defaultValue, document.querySelector("#wHome").dispatchEvent(new Event("input", { bubbles: true })), true)`)
+	want("away", `(document.querySelector('[data-wz="0"]').click(), !!document.querySelector("#wLang"))`)
+	want("and back", `(document.querySelector('[data-wz="1"]').click(), !!document.querySelector("#wClubSearch"))`)
+	want("still said once", once)
+
+	// Saving a language reloads the page itself, so it must not ask.
+	if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/painel?mock=1&case=5#inicio")); err != nil {
+		t.Fatal(err)
+	}
+	want("a new language", `!!document.querySelector("#wLang") && (window.addEventListener("beforeunload", (e) => sessionStorage.setItem("asked", e.defaultPrevented)), document.querySelector("#wLang").value = "en", document.querySelector("#wzNav .btn.primary").click(), true)`)
+	time.Sleep(time.Second) // a poll that straddles the reload errors out
+	want("reloads without asking", `sessionStorage.getItem("asked") === "false"`)
 }

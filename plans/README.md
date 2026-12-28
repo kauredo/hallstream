@@ -29,6 +29,7 @@ Started 2026-11-25. Run them in the order below (Phase C first, then Phase B, ow
 | 021 | A built-in YouTube client: one Ligar ao YouTube button, with the club's own Google client kept as the fallback; releases carry it only once Google verifies it | P1 | M | none | DONE: merged #97 (2018128), not yet in a release build: it ships once Google verifies the client and `HALLSTREAM_YOUTUBE_BUILTIN` is on |
 | 022 | The panel says so when something on air is broken | P1 | M | none | IN PROGRESS |
 | 023 | A new install reaches a first game without a dead end | P1 | M | none | IN PROGRESS |
+| 024 | The first-run screens: opponent first after Criar, the colours in view on a phone, an import error said once, a reload warning | P2 | S | 023 | IN PROGRESS |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 

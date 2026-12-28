@@ -304,7 +304,7 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 #wzPhoneNet [data-act="phone-on"] { background: var(--marcador); color: var(--soalho); }
 #wzCard:has(#wzPhoneNet [data-act="phone-on"], #wzPhoneNet .warn) .wz-nav .btn.primary { background: transparent; color: var(--marcador); }
 #jogo .card { scroll-margin-top: 80px; }
-#jMade { margin: 0 0 12px; }
+#jMade { margin: 0 0 12px; overflow-wrap: anywhere; }
 #inicio .btn.primary:disabled, #definicoes .btn.primary:disabled { background: transparent; border-color: var(--tinta-2); color: var(--tinta-2); }
 
 .msg { font-weight: 600; font-size: 15px; min-height: 1px; }
@@ -384,7 +384,8 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 
 .opp { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 20px; align-items: start; }
 .opp .crest-tile { margin: 0 auto; }
-.opp .filebtn { white-space: normal; padding: 4px 12px; line-height: 1.15; text-align: center; }
+.opp-crest .stack { margin-top: 10px; }
+:is(.opp, .club) .filebtn { white-space: normal; padding: 4px 12px; line-height: 1.15; text-align: center; }
 .filebtn { position: relative; overflow: hidden; }
 .filebtn input[type="file"], .colorbtn input[type="color"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .colorbtn i { width: 24px; height: 24px; border-radius: var(--raio); box-shadow: 0 0 0 3px var(--marcador); border: 2px solid var(--soalho-claro); }
@@ -392,6 +393,7 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 .filename { font-size: 15px; color: var(--tinta-2); align-self: center; overflow-wrap: anywhere; }
 .crest-tile {
   width: 120px; height: 120px; border-radius: var(--raio); display: grid; place-items: center;
+  grid-template: 100% / 100%; /* or a tall crest is cut at the bottom */
   background: var(--opp, var(--t-fora)); color: var(--soalho-claro); overflow: hidden;
   font-stretch: var(--largo); font-weight: 800; font-size: 30px; line-height: 1;
 }
@@ -419,6 +421,8 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 1px; }
   position: sticky; bottom: 0; z-index: 5;
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
   padding: 12px 0; background: var(--soalho); border-top: 2px solid var(--marcador);
+  /* Rings of the swatches scrolled underneath would peek past its sides. */
+  box-shadow: -4px 0 0 var(--soalho), 4px 0 0 var(--soalho);
 }
 
 /* ---------- Ecrãs ---------- */
@@ -754,6 +758,7 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
 .wz-state.st-bad { color: var(--lampada-funda); }
 .wz h2 { font-stretch: var(--estreito); font-weight: 800; font-size: 28px; line-height: 1.1; margin-bottom: 8px; }
 .wz-why { margin: 0 0 16px; color: var(--tinta-2); }
+.wz-why:empty { display: none; }
 .wz-why.bad { color: var(--lampada-funda); font-weight: 600; }
 .wz-bad { display: block; margin-top: 8px; }
 /* Definições: the restart steps stand beside the PIN, from the top. */
@@ -877,7 +882,8 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
 .fx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; border-bottom: 1px solid var(--regra); }
 .fx-row .game-pick { border-bottom: 0; }
 .fx-add { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--regra); }
-.fx-add > summary { font-weight: 600; }
+/* list-item brings the disclosure triangle back: without it a closed one looks like a heading. */
+.fx-add > summary { display: list-item; padding-block: 10px; font-weight: 600; }
 .csv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--regra); }
 .csv-row .hint { flex-basis: 100%; margin: 0; }
 .csv-result { margin-top: 12px; padding: 12px 16px; background: var(--soalho-claro); border-left: 3px solid var(--marcador); }
@@ -940,6 +946,10 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
   .scr:disabled small { display: block; }
   .opp, .club { grid-template-columns: minmax(0, 1fr); }
   .opp .row-top > .field { flex: 1 1 100%; }
+  /* The crest beside its buttons, so the colours fit above the save bar. */
+  .opp-crest { display: flex; align-items: center; gap: 12px; }
+  .opp .crest-tile { flex: none; margin: 0; width: 72px; height: 72px; font-size: 22px; }
+  .opp-crest .stack { flex: 1; margin: 0; }
   /* Eight colours in two even rows, the custom one under them. */
   .swatches { display: grid; grid-template-columns: repeat(4, 44px); }
   .colorbtn { grid-column: 1 / -1; justify-self: start; }
@@ -973,9 +983,11 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
   #ytSetup .btn.quiet { padding-inline: 0; border-inline-width: 0; }
   #updateOffer [data-act="up-now"] { flex: 1 1 100%; } /* with three actions: the action on its own row, both text buttons under it */
   #updateOffer .row { column-gap: 24px; }
-  .wz-steps { padding-left: 4px; }
+  .wz-steps { padding-left: 4px; border-bottom: 0; }
   .wz-steps .t { display: none; }
   .wz-steps button { justify-content: center; padding: 8px 4px; }
+  /* A rule under each step: seven boxes in a row read as empty fields. */
+  .wz-steps li > button[data-wz] { border-width: 0 0 3px; border-radius: 0; }
   .wz-nav .grow { display: none; }
   .dev { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
   .dev .act { grid-column: 1 / -1; }

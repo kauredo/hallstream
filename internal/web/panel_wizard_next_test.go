@@ -32,7 +32,7 @@ func TestPanelWizardNextSaves(t *testing.T) {
 	pick := func(sel, value string) string {
 		return `(function () { var el = document.querySelector("` + sel + `"); if (!el) return false; el.value = "` + value + `"; el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`
 	}
-	step := func(n string) string { return `document.querySelector('#wzSteps [data-wz="` + n + `"]').click(), ` }
+	step := func(n string) string { return `document.querySelector('#wzSteps [data-wz="` + n + `"]')?.click(), ` }
 
 	want("the language step", `(`+step("0")+`!!document.querySelector("#wLang"))`)
 	want("never saved, the footer saves", next+`?.textContent === "Guardar e seguir"`)

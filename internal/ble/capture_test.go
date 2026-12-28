@@ -235,7 +235,9 @@ func TestSlowWriterNeverBlocksTheReader(t *testing.T) {
 		t.Fatal("Offer blocked on a stuck writer")
 	}
 	st := r.Status()
-	if st.Dropped < 900 {
+	// A writer that keeps pace takes 104 before the gate stops it: 95 lines
+	// fill bufio's 4096 bytes, one is in hand and 8 wait in the slots.
+	if st.Dropped < 890 {
 		t.Errorf("dropped %d of 1000 with 8 slots", st.Dropped)
 	}
 	close(g.release)

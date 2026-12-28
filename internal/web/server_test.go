@@ -723,6 +723,29 @@ func TestScreenAndSettings(t *testing.T) {
 	}
 }
 
+// Phone access turned on after the start gives no address: nothing listens there yet.
+func TestLANAddressNeedsRestart(t *testing.T) {
+	s := newServer(t)
+	lanIP(t)
+	set := s.Store.Settings()
+	set.PhoneAccess, set.PIN = true, "1234"
+	s.Store.SaveSettings(set)
+
+	var st struct {
+		URL     string `json:"lan_url"`
+		Restart bool   `json:"lan_restart"`
+	}
+	call(t, s, "GET", "/api/status", nil, &st)
+	if st.URL != "" || !st.Restart {
+		t.Errorf("before a restart: %q, restart %v", st.URL, st.Restart)
+	}
+	s.LAN = true
+	call(t, s, "GET", "/api/status", nil, &st)
+	if !strings.HasPrefix(st.URL, "http://192.168.1.40:") || st.Restart {
+		t.Errorf("listening: %q, restart %v", st.URL, st.Restart)
+	}
+}
+
 func TestPIN(t *testing.T) {
 	s := newServer(t)
 	set := s.Store.Settings()

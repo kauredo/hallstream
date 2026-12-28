@@ -56,12 +56,20 @@ PRIMEIRA VEZ (EM CASA)
      Carregue em "Criar". Também há um botão em Definições.
 3. Instale o OBS (versão 31 ou mais recente) e o DroidCam no PC e no
    tablet, e feche o OBS.
-4. No separador Ecrãs aparece "Falta a configuração inicial". Carregue
+4. No cimo do painel aparece "Falta a configuração inicial". Carregue
    em "Começar". São sete passos, um de cada vez: idioma, clube,
    marcação (a consola ou um telemóvel), OBS ("Configurar OBS"), YouTube,
    canal do YouTube e um ensaio. Pode parar
    a meio, que o painel lembra-se de onde ficou. Também está em Definições >
    Configuração inicial.
+   - No passo Clube, um clube de basquetebol português escreve o "Nome
+     do clube na FPB" e guarda: o Hallstream cria os escalões e traz os
+     jogadores. Precisa de internet.
+   - Sem a FPB, escreva o nome da equipa no separador Jogo e carregue em
+     "Criar".
+   - Para marcar num telemóvel, carregue em "Ligar o acesso pelo
+     telemóvel" no passo da marcação, feche o Hallstream pelo ícone e
+     abra-o outra vez. O código QR fica no separador Marcação.
    - No passo YouTube, se só aparecer o botão "Ligar ao YouTube", basta
      carregar nele. Se o passo pedir o ID e o segredo do cliente OAuth,
      traga-os feitos antes com o guia YouTube\LIGAR-YOUTUBE.txt (ver

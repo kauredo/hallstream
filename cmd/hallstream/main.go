@@ -334,6 +334,7 @@ func main() {
 		fatal(i18n.T("log.nao_abri_servidor", "err", err))
 	}
 	srv.Port = port
+	srv.LAN = set.PhoneAccess
 	panel := fmt.Sprintf("http://127.0.0.1:%d/painel", port)
 	srv.ShowPanel = func() { openPanel(panel) }
 	srv.OpenBrowser = openBrowser

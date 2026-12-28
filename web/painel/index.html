@@ -41,6 +41,10 @@
 
   <main>
     <div class="warnings" id="warnings" role="alert" hidden></div>
+    <div class="ask" id="setupAsk" hidden>
+      <p class="txt"><b data-i18n="painel.ecras.setup_pergunta"></b><span class="hint" data-i18n="painel.ecras.setup_dica"></span></p>
+      <div class="row"><button class="btn primary" type="button" data-act="setup-go" data-i18n="painel.comecar"></button><button class="btn quiet" type="button" data-act="setup-later" data-i18n="painel.agora_nao"></button><span class="msg" role="status"></span></div>
+    </div>
     <div class="ask" id="checkAsk" hidden>
       <img src="/assets/icon/apple-touch-icon.png" alt="" width="44" height="44">
       <p class="txt"><b data-i18n="painel.atualizacao.perguntar"></b><span class="hint" data-i18n="painel.atualizacao.perguntar_dica"></span></p>
@@ -67,10 +71,6 @@
     <section class="tab" id="tab-ecras" role="tabpanel" hidden>
       <h1><span data-i18n="painel.nav.ecras"></span> <button class="help-btn" type="button" data-help="ajuda-ecras" data-i18n-attr="aria-label:painel.ecras.ajuda">?</button></h1>
       <p class="lead" data-i18n="painel.ecras.lead"></p>
-      <div class="ask" id="setupAsk" hidden>
-        <p class="txt"><b data-i18n="painel.ecras.setup_pergunta"></b><span class="hint" data-i18n="painel.ecras.setup_dica"></span></p>
-        <div class="row"><button class="btn primary" type="button" data-act="setup-go" data-i18n="painel.comecar"></button><button class="btn quiet" type="button" data-act="setup-later" data-i18n="painel.agora_nao"></button><span class="msg" role="status"></span></div>
-      </div>
       <div class="card stream" id="streamBar" hidden></div>
       <div class="card yt-card" id="ytCard" role="status" hidden></div>
       <div class="chips" id="chips"></div>
@@ -153,8 +153,8 @@
 
         <div class="card help" id="ajuda-inicio">
           <h2 data-i18n="painel.ajuda.inicio.titulo"></h2>
+          <p data-i18n-html="painel.ajuda.inicio.dica"></p>
           <p data-i18n-html="painel.ajuda.inicio.texto"></p>
-          <p class="hint" data-i18n-html="painel.ajuda.inicio.dica"></p>
         </div>
 
         <div class="card help" id="ajuda-pc-novo">

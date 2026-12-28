@@ -158,6 +158,19 @@
       error: !on ? '' : mode === 'semporta' ? 'Escolha a porta onde está o cabo da consola.' : mode === 'erro' ? 'Outro programa está a usar a porta, talvez o da própria consola. Feche-o e espere uns segundos.' : '' };
   }
 
+  // A fresh install: ?grupos=0. Phone access: ?lan=on (the QR) or restart (on, not listening yet).
+  // ?lan=nonet has no network. ?input=manual scores on a phone; ?fpb=off fails the club import,
+  // ?fpb=once only the first time, ?fpb=slow takes a while, ?fpb=partial too and one team fails,
+  // ?fpb=none finds no team.
+  if (/[?&]grupos=0\b/.test(location.search)) {
+    db.groups = []; db.players = {}; db.settings.club_setup = ''; db.settings.club_search = '';
+    Object.assign(db.game, { group_id: '', fpb_game_id: null, away: { name: '', short: '', color: '', crest_url: '' }, start: '', venue: '', competition: '', round: '', squad: [] });
+  }
+  var lanMode = (/[?&]lan=([a-z]+)/.exec(location.search) || [])[1] || '';
+  if (lanMode) { db.settings.phone_access = true; db.settings.pin = '4821'; }
+  var fpbMode = (/[?&]fpb=([a-z]+)/.exec(location.search) || [])[1] || '';
+  if (/[?&]input=manual\b/.test(location.search)) db.settings.input = 'manual';
+
   // Configuração inicial: ?setup=new (default), part (some ticks), done; ?pc=0 is a phone;
   // ?chan=ok (default), off (live not on), unverified, blocked, fail (the check fails).
   var setupMode = (/[?&]setup=([a-z]+)/.exec(location.search) || [])[1] || 'new';
@@ -436,9 +449,10 @@
     if (p === '/api/status') {
       var step = updateStep();
       if (step === 'gone') return err(502, 'Failed to fetch');
-      return reply(200, { version: step === 'new' ? '9.9.9' : '0.9.0-mock', port: 8765, overlay_url: 'http://127.0.0.1:8765/overlay', lan_url: 'http://192.168.1.40:8765/painel',
+      return reply(200, { version: step === 'new' ? '9.9.9' : '0.9.0-mock', port: 8765, overlay_url: 'http://127.0.0.1:8765/overlay', lan_url: db.settings.phone_access && lanMode !== 'restart' && lanMode !== 'nonet' ? 'http://192.168.1.40:8765/painel' : '',
+        lan_restart: db.settings.phone_access && lanMode === 'restart',
         box: state().box, obs: obsStatus(), youtube: yt, fpb: { reachable: true, cached_at: new Date().toISOString() },
-        data_dir: 'C:\\Hallstream\\dados', shortcut: onPC, autostart: onPC, obs_app: true, obs_close: true, os: 'windows', club_setup: { running: false, done: 0, total: 0 },
+        data_dir: 'C:\\Hallstream\\dados', shortcut: onPC, autostart: onPC, obs_app: true, obs_close: true, os: 'windows', club_setup: { running: !!db.importing, done: 0, total: db.importing ? 2 : 0 },
         update: updateStatus(), update_check_ask: onPC && updMode === 'ask' });
     }
     if (p === '/api/update') {
@@ -464,6 +478,19 @@
       if (!yt.connected) return err(409, 'Ligue primeiro o YouTube, no passo anterior.');
       if (chanMode === 'fail') return err(502, 'sem ligação ao YouTube: dial tcp: i/o timeout');
       return reply(200, { live: chanMode === 'off' ? 'off' : 'on', verified: { unverified: 'no', blocked: 'blocked' }[chanMode] || (chanMode === 'off' ? 'no' : 'yes') });
+    }
+    if (p === '/api/club/setup') {
+      if (fpbMode === 'off' || fpbMode === 'once') {
+        if (fpbMode === 'once') fpbMode = '';
+        return err(502, 'Não consegui falar com a FPB. Confirme a internet.');
+      }
+      var made = fpbMode === 'none' ? [] : ['Sénior Masculino', 'Sub 16'].map(function (n, i) { return { id: 'f' + i, name: n, coach: '', fpb_team_id: 64791 + i, fpb_team_name: 'Clube Exemplo', sport: 'basketball' }; });
+      made.forEach(function (x) { db.groups.push(x); db.players[x.id] = []; db.sponsors[x.id] = []; });
+      db.settings.club_setup = new Date().toISOString();
+      var done = function () { db.importing = false; return reply(200, { created: made.length, imported_players: made.length * 12, errors: fpbMode === 'partial' ? ['Sub 16: não consegui trazer os jogadores.'] : [] }); };
+      if (fpbMode !== 'slow' && fpbMode !== 'partial') return done();
+      db.importing = true;
+      return new Promise(function (r) { setTimeout(r, 2000); }).then(done);
     }
     if (p === '/api/groups') {
       if (m === 'POST') {

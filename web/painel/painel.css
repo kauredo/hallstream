@@ -97,6 +97,9 @@ a { color: var(--marcador); text-underline-offset: 3px; }
   padding: 8px 12px; border-radius: var(--raio); background: var(--lampada); color: var(--marcador);
   font-weight: 800; font-size: 19px; font-variant-numeric: tabular-nums;
 }
+/* A ring, not the solid red of "on air": the two must not look alike from across the hall. */
+.live .air.stopped { background: transparent; box-shadow: inset 0 0 0 2px var(--lampada); color: var(--soalho-claro); }
+.live .air.stopped::before { background: var(--lampada); }
 .live .air::before {
   content: ""; width: 7px; height: 16px; flex: none; background: var(--marcador);
   -webkit-mask: var(--seg-cheio) center / contain no-repeat; mask: var(--seg-cheio) center / contain no-repeat;
@@ -106,6 +109,41 @@ a { color: var(--marcador); text-underline-offset: 3px; }
   padding: 12px 16px; background: var(--lampada-funda); color: var(--soalho-claro);
   font-weight: 600; text-align: center;
 }
+
+/* A silent box's score is the last one it sent, not the live one. */
+.live.stale .score > *, .live.stale .clock { opacity: .45; }
+.live.stale .score { position: relative; }
+.live.stale .score::after {
+  content: attr(data-stale); position: absolute; inset: calc(100% - 2px) -8px auto;
+  font-weight: 700; font-size: 12px; line-height: 1.2; text-align: center; color: var(--soalho-claro);
+}
+
+/* What is broken on air, above every tab. In the flow, so it never covers a control. */
+.warnings { margin-bottom: 24px; padding: 0 16px; border-top: 6px solid var(--lampada-funda); background: var(--tint); }
+.warnings ul { list-style: none; margin: 0; padding: 0; }
+.warnings li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 12px 0; }
+.warnings li + li { border-top: 1px solid var(--regra); }
+.warnings .dot { align-self: flex-start; margin-right: -12px; width: 8px; height: 20px; margin-top: 2px; }
+.warnings div { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.warnings b { display: block; font-stretch: var(--estreito); font-weight: 800; font-size: 20px; line-height: 1.15; }
+.warnings div > span { display: block; margin-top: 2px; font-size: 15px; line-height: 1.4; text-wrap: pretty; }
+.warnings a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+/* Nothing else asks for attention between a warning and the controls it points at. */
+main.warned > .ask { display: none; }
+.warn-bar {
+  position: fixed; left: 216px; right: 0; z-index: 14;
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 40px;
+  border: 0; border-bottom: 3px solid var(--lampada-funda); background: var(--tint); color: var(--marcador);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.warn-bar[hidden] { display: none; }
+.warn-bar .dot { width: 8px; height: 20px; }
+.warn-bar b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-stretch: var(--estreito); font-weight: 800; font-size: 18px; line-height: 1.15; }
+.warn-bar > span:not(.dot) { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Says the bar goes back up to the list. */
+.warn-bar::after { content: "↑"; font-weight: 800; font-size: 20px; }
+/* A control reached by keyboard scrolls clear of the bar. */
+html:has(.warn-bar:not([hidden])) { scroll-padding-top: 128px; }
 
 /* Questions above the tabs or inside one: the one notice on the page, on the raised sheet. */
 .ask {
@@ -829,6 +867,10 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
   .nav .num { display: none; }
   main { padding: 20px 16px 64px; }
   .card.help, .help [id] { scroll-margin-top: 144px; }
+  .warn-bar { left: 0; }
+  /* The faded end of the tabs would show the page through, right above the bar. */
+  body:has(.warn-bar:not([hidden])) .nav { -webkit-mask-image: none; mask-image: none; }
+  html:has(.warn-bar:not([hidden])) { scroll-padding-top: 192px; }
 }
 @media (max-width: 600px) {
   body { font-size: 16px; }
@@ -842,9 +884,15 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
   .live .score .sig { font-size: 10px; border-bottom-width: 2px; padding-bottom: 2px; }
   .live .clock { font-size: 15px; }
   .live:has(.air:not([hidden])) #liveScreen { display: none; }
+  /* On air the time needs the mark's room: in most languages the band overflows with both. */
+  .top:has(.air:not([hidden])) .brand { display: none; }
   .live .onair { font-size: 15px; }
   .live .air { font-size: 19px; padding: 6px 8px; }
   .nav { top: 60px; }
+  .warnings { padding: 0 12px; }
+  .warn-bar { padding-inline: 12px; }
+  .warnings a { margin: -4px 0 -8px 20px; }
+  .warnings div { flex-basis: calc(100% - 20px); }
   .stream > .row { flex-basis: 100%; }
   .stream > .row .btn { flex: 1 1 auto; }
   .ck { flex-direction: column; gap: 4px; }
@@ -890,6 +938,8 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
 /* The narrowest phones: the on-air badge loses its mark so the band still fits in one row. */
 @media (max-width: 380px) {
   .live .air::before { display: none; }
+  .top { padding-inline: 8px; }
+  .live { gap: 6px; }
   .live .score .n { font-size: 20px; }
   .live .clock { font-size: 14px; }
 }

@@ -1,6 +1,7 @@
 package ble
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -64,6 +65,9 @@ const (
 	DeviceTTL = 60 * time.Second
 	logEvery  = 30 * time.Second
 	btRetry   = 10 * time.Second
+	// A box that sends nothing this long is connected but not working.
+	silentAfter = 10 * time.Second
+	rawLogged   = 20 // messages logged as hex after each connect, decodable or not
 )
 
 // Likely reports whether an advertisement looks like the Stream Box. The
@@ -102,6 +106,7 @@ type Reader struct {
 	// Round is one scan; Settle is how long to keep listening after the
 	// first likely box, to pick the strongest; Timeout bounds a connection.
 	Round, Settle, Timeout time.Duration
+	Watch                  time.Duration // how often a connected box is checked
 
 	reqs chan request
 
@@ -114,7 +119,9 @@ type Reader struct {
 	target   string          // saved address the scan waits for
 	hit      chan struct{}
 	scan     state.Scan
-	link     Link // the box connected now
+	link     Link      // the box connected now
+	raw      int       // messages since the last connect
+	rawAt    time.Time // the newest of them
 }
 
 type request struct {
@@ -156,6 +163,9 @@ func New(r *Reader) *Reader {
 	}
 	if r.Timeout == 0 {
 		r.Timeout = 15 * time.Second
+	}
+	if r.Watch == 0 {
+		r.Watch = 2 * time.Second
 	}
 	r.reqs = make(chan request)
 	r.devices = map[string]*Device{}
@@ -487,6 +497,9 @@ func (r *Reader) connect(addr string) (Link, error) {
 		err  error
 	}
 	res := make(chan result, 1)
+	r.mu.Lock()
+	r.raw, r.rawAt = 0, time.Time{} // Listen may hand over a message before it returns
+	r.mu.Unlock()
 	go func() {
 		link, err := r.Radio.Connect(addr)
 		if err == nil {
@@ -528,6 +541,14 @@ func (r *Reader) connect(addr string) (Link, error) {
 // the raw bytes first, and never blocks.
 func (r *Reader) onFrame(f []byte) {
 	r.Capture.Offer(f)
+	r.mu.Lock()
+	r.raw++
+	n := r.raw
+	r.rawAt = r.Now()
+	r.mu.Unlock()
+	if n <= rawLogged {
+		r.Log(i18n.T("ble.mensagem", "n", n, "bytes", len(f), "hex", hex.EncodeToString(f)))
+	}
 	r.Frame(f)
 }
 
@@ -556,7 +577,8 @@ func (r *Reader) follow(addr string, link Link) *request {
 	r.mu.Unlock()
 	r.Connected(true)
 	r.Log(i18n.T("ble.ligado_a", "endereco", addr))
-	tick := time.NewTicker(2 * time.Second)
+	connectedAt := r.Now()
+	tick := time.NewTicker(r.Watch)
 	defer tick.Stop()
 	drop := func() {
 		r.mu.Lock()
@@ -564,7 +586,7 @@ func (r *Reader) follow(addr string, link Link) *request {
 		r.mu.Unlock()
 		link.Disconnect()
 		r.Connected(false)
-		r.setScan(func(s *state.Scan) { s.Address, s.Name, s.Message = "", "", "" })
+		r.setScan(func(s *state.Scan) { s.Address, s.Name, s.Message, s.Silent = "", "", "", false })
 		r.Capture.StopNoWait("box") // after the link is told, and never waiting on a disk
 	}
 	for {
@@ -579,7 +601,30 @@ func (r *Reader) follow(addr string, link Link) *request {
 				time.Sleep(2 * time.Second)
 				return nil
 			}
+			r.checkSilence(connectedAt)
 		}
+	}
+}
+
+// checkSilence reports a box that is connected and sends nothing: it takes
+// several connections and sends the score to only one of them.
+func (r *Reader) checkSilence(connectedAt time.Time) {
+	r.mu.Lock()
+	last := r.rawAt
+	was := r.scan.Silent
+	r.mu.Unlock()
+	if last.Before(connectedAt) {
+		last = connectedAt
+	}
+	silent := r.Now().Sub(last) >= silentAfter
+	if silent == was {
+		return
+	}
+	r.setScan(func(s *state.Scan) { s.Silent = silent })
+	if silent {
+		r.Log(i18n.T("ble.sem_dados"))
+	} else {
+		r.Log(i18n.T("ble.voltou_a_enviar"))
 	}
 }
 

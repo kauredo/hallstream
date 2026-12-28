@@ -29,7 +29,8 @@ type Scan struct {
 	Message     string `json:"message"`
 	Address     string `json:"address"` // the box connected now
 	Name        string `json:"name"`
-	Saved       string `json:"saved"` // settings.box_address
+	Saved       string `json:"saved"`  // settings.box_address
+	Silent      bool   `json:"silent"` // connected, but nothing has arrived for a while
 }
 
 type Live struct {

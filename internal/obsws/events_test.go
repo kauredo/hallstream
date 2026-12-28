@@ -24,7 +24,7 @@ func TestWatchSeesProgramScene(t *testing.T) {
 	stop := make(chan struct{})
 	defer close(stop)
 	got := make(chan string, 4)
-	go Watch(cfg, stop, func(name string, _ bool) { got <- name })
+	go Watch(cfg, stop, func(name string, _ bool) { got <- name }, func(state string) { got <- state })
 	if s := next(t, got); s != "Jogo" {
 		t.Fatalf("first %q", s)
 	}
@@ -33,9 +33,13 @@ func TestWatchSeesProgramScene(t *testing.T) {
 	if s := next(t, got); s != "Câmara 2" {
 		t.Errorf("after the change %q", s)
 	}
+	f.emit("StreamStateChanged", map[string]any{"outputState": StreamStopping})
+	if s := next(t, got); s != StreamStopping {
+		t.Errorf("stream state %q", s)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !slices.Equal(f.subs, []int{4}) {
+	if !slices.Equal(f.subs, []int{68}) {
 		t.Errorf("eventSubscriptions %v", f.subs)
 	}
 }
@@ -46,7 +50,7 @@ func TestWatchStops(t *testing.T) {
 	stop := make(chan struct{})
 	got := make(chan string, 1)
 	res := make(chan error, 1)
-	go func() { res <- Watch(cfg, stop, func(name string, _ bool) { got <- name }) }()
+	go func() { res <- Watch(cfg, stop, func(name string, _ bool) { got <- name }, func(string) {}) }()
 	next(t, got)
 	close(stop)
 	select {
@@ -96,7 +100,7 @@ func watchFor(t *testing.T, cfg Config) (<-chan string, <-chan error) {
 	stop := make(chan struct{})
 	t.Cleanup(func() { close(stop) })
 	got, res := make(chan string, 64), make(chan error, 1)
-	go func() { res <- Watch(cfg, stop, func(name string, _ bool) { got <- name }) }()
+	go func() { res <- Watch(cfg, stop, func(name string, _ bool) { got <- name }, func(string) {}) }()
 	return got, res
 }
 

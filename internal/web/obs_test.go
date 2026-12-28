@@ -368,3 +368,117 @@ func TestSettingsFromPhone(t *testing.T) {
 		t.Errorf("after the phone's PUT: %+v, instagram %q", o.OBS, o.Instagram)
 	}
 }
+
+// A stream that stops by itself is reported to the panel; one ended from the
+// panel or inside OBS is not, and an OBS that stops answering is its own state.
+func TestStreamDropped(t *testing.T) {
+	s := newServer(t)
+	live, lingering, refuse := false, 0, false
+	host, port := fakeOBS(t, "", func(typ string) (bool, int, any) {
+		switch typ {
+		case "StartStream":
+			live = true
+		case "StopStream":
+			if refuse {
+				return false, 207, nil
+			}
+			live, lingering = false, 2
+		case "GetStreamStatus":
+			on := live || lingering > 0
+			if lingering > 0 {
+				lingering--
+			}
+			return true, 100, map[string]any{"outputActive": on}
+		}
+		return true, 100, nil
+	})
+	s.Store.UpdateSettings(func(set *store.Settings) { set.OBS.Host, set.OBS.Port, set.OBS.Enabled = host, port, true })
+	on, off := &obsws.Stream{Active: true}, &obsws.Stream{}
+	state := func() (dropped, lost bool) {
+		t.Helper()
+		var resp struct {
+			Dropped bool `json:"dropped"`
+			Lost    bool `json:"lost"`
+		}
+		call(t, s, "GET", "/api/obs/stream", nil, &resp)
+		return resp.Dropped, resp.Lost
+	}
+	dropped := func() bool { d, _ := state(); return d }
+	lost := func() bool { _, l := state(); return l }
+	start := func() { call(t, s, "POST", "/api/obs/stream/start", map[string]any{}, &map[string]any{}) }
+	stop := func() { call(t, s, "POST", "/api/obs/stream/stop", map[string]any{}, &map[string]any{}) }
+
+	start()
+	s.setStream(off)
+	if !dropped() {
+		t.Error("stopped by itself and not reported")
+	}
+	s.setStream(off)
+	if !dropped() {
+		t.Error("forgotten on the next status")
+	}
+	start()
+	if dropped() {
+		t.Error("still reported after a new start")
+	}
+	s.setStream(nil) // OBS doesn't answer
+	if dropped() || !lost() {
+		t.Error("OBS out of reach must be lost, not dropped")
+	}
+	s.setStream(on)
+	if dropped() || lost() {
+		t.Error("back on air and still reported")
+	}
+	s.setStream(nil)
+	s.setStream(off) // back, and no longer sending
+	if !dropped() || lost() {
+		t.Error("stopped while out of reach and not reported")
+	}
+
+	// Stopped with OBS's own button: it says "stopping" first.
+	start()
+	s.streamEvent(obsws.StreamStopping)
+	s.setStream(off)
+	s.setStream(nil)
+	if dropped() || lost() {
+		t.Error("a stop made in OBS reported as a problem")
+	}
+	// Started again inside OBS between two polls, then lost.
+	start()
+	s.streamEvent(obsws.StreamStopping)
+	s.streamEvent(obsws.StreamStarting)
+	s.setStream(off)
+	if !dropped() {
+		t.Error("a drop after a restart inside OBS not reported")
+	}
+	// Starting again is not being on air: a failed attempt leaves the warning.
+	s.streamEvent(obsws.StreamStarting)
+	s.setStream(off)
+	if !dropped() {
+		t.Error("a restart that failed cleared the warning")
+	}
+	// The watch hands OBS's events to the stream status.
+	start()
+	s.watch = func(_ obsws.Config, _ <-chan struct{}, _ func(string, bool), stream func(string)) error {
+		stream(obsws.StreamStopping)
+		return nil
+	}
+	s.scenesOnce(scenesWait)
+	s.setStream(off)
+	if dropped() {
+		t.Error("a stop heard by the watch reported as a drop")
+	}
+	start()
+	stop()
+	if dropped() {
+		t.Error("the panel's own stop reported as a drop")
+	}
+	start()
+	refuse = true
+	stop()
+	s.setStream(on)
+	s.setStream(off)
+	if !dropped() {
+		t.Error("a drop after a refused stop not reported")
+	}
+}

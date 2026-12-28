@@ -142,7 +142,10 @@ func (s *Server) obsRoutes() {
 		}
 	})
 	m.HandleFunc("POST /api/obs/stream/stop", func(w http.ResponseWriter, r *http.Request) {
-		s.streamCall(w, s.OBS.StopStream, false, s.ytEnd)
+		s.setStopAsked(true)
+		if !s.streamCall(w, s.OBS.StopStream, false, s.ytEnd) {
+			s.setStopAsked(false)
+		}
 	})
 	m.HandleFunc("POST /api/system/autostart", s.autostart)
 }
@@ -241,7 +244,28 @@ func (s *Server) waitLive(w http.ResponseWriter, cfg obsws.Config) bool {
 func (s *Server) streamState() map[string]any {
 	s.obsMu.Lock()
 	defer s.obsMu.Unlock()
-	return map[string]any{"known": s.stream != nil, "stream": s.stream, "youtube": s.ytSummary()}
+	// lost: it was on air when OBS stopped answering, so nobody knows.
+	lost := s.stream == nil && s.wasActive && !s.stopAsked
+	return map[string]any{"known": s.stream != nil, "stream": s.stream, "dropped": s.dropped, "lost": lost, "youtube": s.ytSummary()}
+}
+
+func (s *Server) setStopAsked(v bool) {
+	s.obsMu.Lock()
+	defer s.obsMu.Unlock()
+	s.stopAsked = v
+}
+
+// streamEvent takes a StreamStateChanged from the watch: a stop someone
+// asked for inside OBS is not a dropped stream.
+func (s *Server) streamEvent(state string) {
+	s.obsMu.Lock()
+	defer s.obsMu.Unlock()
+	switch state {
+	case obsws.StreamStopping:
+		s.stopAsked, s.dropped = true, false
+	case obsws.StreamStarting:
+		s.stopAsked = false // dropped stays until a stream is on air: this try may fail
+	}
 }
 
 // setStream keeps OBS's stream status. A stream that stops without
@@ -250,6 +274,15 @@ func (s *Server) setStream(st *obsws.Stream) {
 	s.obsMu.Lock()
 	was := s.stream != nil && s.stream.Active
 	s.stream = st
+	if st != nil {
+		switch {
+		case !s.wasActive && st.Active:
+			s.dropped, s.stopAsked = false, false
+		case s.wasActive && !st.Active && !s.stopAsked:
+			s.dropped = true
+		}
+		s.wasActive = st.Active
+	}
 	s.obsMu.Unlock()
 	switch {
 	case was && st != nil && !st.Active:

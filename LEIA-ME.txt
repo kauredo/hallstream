@@ -90,8 +90,10 @@ NO DIA DO JOGO
 Antes de começar
 1. Ponha o tablet no tripé, ligado à corrente e virado para o campo, e
    abra o DroidCam.
-2. Feche a app SL Live Stream em todos os telemóveis e tablets. A caixa
-   só aceita uma ligação de cada vez.
+2. Feche a app SL Live Stream em todos os telemóveis e tablets, ou
+   desligue-lhes o Bluetooth. A caixa só envia o resultado a uma ligação,
+   e a app fica com ele. Se a app esteve aberta hoje, desligue a caixa da
+   corrente e volte a ligá-la.
 3. Ligue a consola do marcador e o PC. O Hallstream abre sozinho (ou pelo
    atalho) e abre o OBS.
 4. No separador Ecrãs, espere pela caixa "Ligado" e pelo OBS "Pronto", a
@@ -258,6 +260,11 @@ Abra o separador Caixa no painel.
 - Carregue em "Experimentar". Se for a caixa, o programa liga-se e
   guarda-a para a próxima vez. Se não for, diz que não é a caixa e pode
   experimentar outro.
+- Se aparecer "A caixa está ligada mas não envia nada há 10 segundos",
+  confirme que a consola está ligada. Quase sempre é a app SL Live Stream
+  aberta noutro aparelho: feche-a (ou desligue o Bluetooth desse
+  aparelho), desligue a caixa da corrente e volte a ligá-la. Se não
+  voltar, um telemóvel pode passar a marcar, no separador Marcação.
 - Se nada resultar, envie o ficheiro dados\bluetooth.log, que guarda tudo
   o que o programa viu.
 
@@ -375,8 +382,9 @@ carregados de novo.
 
 SE ALGO CORRER MAL
 
-- A caixa não liga: confirme que a app SL Live Stream está fechada no
-  telemóvel e no tablet, e veja o separador Caixa.
+- A caixa não liga, ou liga mas não envia o resultado: confirme que a app
+  SL Live Stream está fechada no telemóvel e no tablet, desligue a caixa
+  da corrente e volte a ligá-la, e veja o separador Caixa.
 - O OBS não está "Pronto", ou os grafismos não aparecem: carregue em
   "Reparar" no separador Ecrãs, ou em "Configurar OBS" em Definições.
 - O OBS não liga: se perguntar pelo modo de segurança, escolha o modo

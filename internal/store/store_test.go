@@ -483,3 +483,83 @@ func TestOldSettingsHaveNoCameras(t *testing.T) {
 		t.Errorf("CameraList %+v", got)
 	}
 }
+
+// A settings value from the store shares nothing with it: writing into one
+// must not change what another reader sees.
+func TestSettingsAreCopies(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill := func(v *Settings) {
+		v.OBS.Cameras = []Camera{{Source: "a"}}
+		v.OBS.CameraFull = &obsws.Full{Fit: "contain"}
+		v.OBS.CameraFulls = map[string]*obsws.Full{"a": {Fit: "contain"}}
+		v.OBS.ScreenCameras = map[string]int{"nada": 1}
+		v.ClubTeams = []int64{1}
+		v.FirstSetup.Steps = map[string]string{"clube": "done"}
+		v.Overlay.Hide = []string{"fouls"}
+	}
+	scribble := func(v Settings) {
+		v.OBS.Cameras[0].Source = "b"
+		v.OBS.CameraFull.Fit = "fill"
+		v.OBS.CameraFulls["a"].Fit = "fill"
+		v.OBS.ScreenCameras["nada"] = 2
+		v.ClubTeams[0] = 2
+		v.FirstSetup.Steps["clube"] = "skipped"
+		v.Overlay.Hide[0] = "shot"
+	}
+	want := DefaultSettings()
+	fill(&want)
+	want.OBS.ScreenCameras["desconto"] = 0
+	check := func(from string, v Settings) {
+		t.Helper()
+		scribble(v)
+		if got := s.Settings(); !reflect.DeepEqual(got, want) {
+			t.Errorf("writing into %s changed the store: %+v", from, got)
+		}
+	}
+
+	saved := DefaultSettings()
+	fill(&saved)
+	if err := s.SaveSettings(saved); err != nil {
+		t.Fatal(err)
+	}
+	check("the value given to SaveSettings", saved)
+	check("Settings()", s.Settings())
+
+	var kept Settings
+	got, err := s.UpdateSettings(func(v *Settings) { kept = *v })
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("UpdateSettings' argument", kept)
+	check("UpdateSettings' result", got)
+}
+
+func TestSettingsReadDuringUpdate(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateSettings(func(v *Settings) { v.OBS.Cameras = []Camera{{Source: "a"}} }); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 50 {
+			if _, err := s.UpdateSettings(func(v *Settings) { v.OBS.Cameras[0].Clean = !v.OBS.Cameras[0].Clean }); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	for {
+		select {
+		case <-done:
+			return
+		default:
+			s.Settings().OBS.CameraList()
+		}
+	}
+}

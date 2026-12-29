@@ -394,6 +394,9 @@
     }
     $('#liveScore').innerHTML = sig(hn, game.home) + ' ' + num(hs, lastSide === 'home') + '<span class="sep">–</span>' + num(as, lastSide === 'away') + ' ' + sig(an, game.away);
     $('#liveClock').textContent = lv.period ? t('painel.topo.periodo', { periodo: lv.period, relogio: lv.clock || '' }) : (lv.clock || '');
+    // A silent box leaves the last score it sent: it mustn't pass for live.
+    $('#live').classList.toggle('stale', boxSilent());
+    $('#liveScore').dataset.stale = boxSilent() ? t('painel.topo.antigo') : '';
     var cur = st.screen && st.screen.current;
     var tag = $('#liveScreen');
     var label = st.demo ? t('painel.topo.demo') : cur === 'promo' ? t('painel.nav.promo') : (SCREENS.filter(function (s) { return s.id === cur; })[0] || {}).label;
@@ -405,6 +408,7 @@
     updateLowerThird();
     renderPromoAir();
     renderChips();
+    renderStream();
     if (S.tab === 'caixa') { renderCaixaStatus(); renderSerialState(); }
     refreshInicio();
     var demo = $('#setDemo');
@@ -437,6 +441,7 @@
     clearInterval(devTimer);
     if (name === 'caixa') { renderCaixa(); loadDevices(); devTimer = setInterval(function () { loadDevices(); loadCapture(); if (S.settings && S.settings.input === 'serial') loadSerial().catch(function () {}); }, 2000); }
     if (name === 'ajuda') renderAjudaDir();
+    renderStream();
     window.scrollTo(0, 0);
   }
 
@@ -1212,6 +1217,7 @@
     else if (st.input === 'manual') html += '<span class="chip">' + (box.connected
       ? '<span class="dot on"></span>' + t('painel.chip.manual_ligada')
       : '<span class="dot wait"></span>' + t('painel.chip.manual_espera')) + '</span>';
+    else if (boxSilent()) html += '<a class="chip link" href="#caixa" data-goto="caixa"><span class="dot wait"></span>' + t('painel.chip.caixa_muda') + '</a>';
     else html += '<a class="chip link" href="#caixa" data-goto="caixa">' + (box.connected
       ? '<span class="dot on"></span>' + t('painel.chip.caixa_ligada') + (box.last_frame_at ? ' · ' + esc(ago(box.last_frame_at)) : '')
       : bt !== 'ok'
@@ -1249,43 +1255,159 @@
   function setStream(r) {
     S.stream = (r && r.stream) || null; S.streamAt = Date.now();
     S.ytStream = (r && r.youtube) || null;
+    S.dropped = !!(r && r.dropped);
+    S.lost = !!(r && r.lost);
     renderStream(); renderYtCard(); renderUpdateOffer(); renderShortcutAsk();
   }
   function obsHealth() { var o = (S.status && S.status.obs) || {}; return o.connected ? (o.health || {}) : {}; }
 
+  // The box is connected and sends nothing. Only the console by Bluetooth
+  // goes by it, and demo mode plays without the box.
+  function boxSilent() {
+    var s = S.state || {}, box = s.box || {};
+    return !s.demo && (s.input || 'console') === 'console' && !!(box.connected && box.scan && box.scan.silent);
+  }
+  // Reparar starts OBS only from the game computer, and only an OBS on it.
+  function canRepair() {
+    var host = (S.settings && S.settings.obs && S.settings.obs.host) || '';
+    return !(S.setup && S.setup.pc === false) && /^($|localhost$|127\.|\[?::1\]?$)/.test(host);
+  }
+  function droppedHint() {
+    return t('painel.stream.parou_dica') + (S.ytStream && S.ytStream.connected ? ' ' + t('painel.stream.parou_link') : '');
+  }
+  // What is broken for whoever is watching, shown on every tab. A box that is
+  // not connected only counts once on air; before that the stream bar lists it.
+  function warnings() {
+    var s = S.state || {}, st = S.stream, live = !!(st && st.active), out = [];
+    var add = function (k, title, hint, tab) { out.push({ k: k, title: title, hint: hint, tab: tab }); };
+    if (obsOn() && !live && (S.dropped || S.lost)) add('stopped', S.dropped ? t('painel.stream.parou') : t('painel.aviso.obs_perdido'),
+      st ? droppedHint() : canRepair() ? t('painel.aviso.obs_reparar') : t('painel.aviso.obs_no_pc'),
+      st || canRepair() ? 'ecras' : '');
+    if (obsOn() && live && st.reconnecting) add('reconnecting', t('painel.aviso.a_religar'), t('painel.stream.sem_rede_dica'), 'ecras');
+    if (s.demo) add('demo', t('painel.aviso.demo'), t('painel.aviso.demo_dica'), 'definicoes');
+    else if (boxSilent()) add('box', t('painel.aviso.caixa_muda'), t('painel.aviso.caixa_muda_dica'), 'caixa');
+    else if (live && s.box && !s.box.connected) {
+      if (s.input === 'manual') add('box', t('painel.stream.falta_marcador'), t('painel.aviso.marcador_dica'), 'caixa');
+      else if (s.input === 'serial') add('box', t('painel.stream.falta_cabo'), t('painel.aviso.cabo_dica'), 'caixa');
+      else add('box', t('painel.stream.falta_caixa'), t('painel.aviso.caixa_dica'), 'caixa');
+    }
+    var obs = (S.status && S.status.obs) || {}, cams = (S.settings && S.settings.obs && S.settings.obs.cameras) || [];
+    if (obsOn() && obs.connected) (obs.cameras || []).forEach(function (c) {
+      if (c.state !== 'no_image' && c.state !== 'frozen') return;
+      var name = (cams[c.index - 1] || {}).label || t('painel.camaras.camara', { n: c.index }), frozen = c.state === 'frozen';
+      add('cam' + c.index, frozen ? t('painel.aviso.camara_parada', { camara: name }) : t('painel.aviso.camara_sem', { camara: name }),
+        frozen ? t('painel.camaras.parada_dica') : t('painel.camaras.sem_imagem_dica'), 'ecras');
+      out[out.length - 1].camera = name;
+      out[out.length - 1].many = function (names) {
+        return frozen ? t('painel.aviso.camaras_parada', { camaras: names }) : t('painel.aviso.camaras_sem', { camaras: names });
+      };
+    });
+    return out;
+  }
+  var WARN_ORDER = ['stopped', 'reconnecting', 'demo', 'box', 'cam1', 'cam2', 'cam3', 'cam4'];
+  // A warning that clears stays this long, so one that comes and goes doesn't flash.
+  var WARN_HOLD = 3000, held = {}, warnTimer = null;
+  function renderWarnings(now) {
+    var el = $('#warnings'); if (!el) return;
+    var at = Date.now(), cur = {};
+    now.forEach(function (w) { cur[w.k] = true; held[w.k] = { w: w, since: (held[w.k] || {}).since || at }; });
+    // These two are not glitches: the game is back on air, or demo replaced the box.
+    if (S.stream && S.stream.active) delete held.stopped;
+    if ((S.state || {}).demo) delete held.box;
+    var wait = 0;
+    var all = WARN_ORDER.filter(function (k) {
+      var h = held[k];
+      if (!h || cur[k]) return !!h;
+      h.gone = h.gone || at;
+      var left = h.gone + WARN_HOLD - at;
+      if (left <= 0) { delete held[k]; return false; }
+      wait = wait ? Math.min(wait, left) : left;
+      return true;
+    });
+    clearTimeout(warnTimer);
+    if (wait) warnTimer = setTimeout(renderStream, wait);
+    var link = { caixa: t('painel.ajuda.problemas.abrir_caixa'), definicoes: t('painel.ajuda.problemas.abrir_definicoes'), ecras: t('painel.aviso.abrir_ecras') };
+    // Cameras with the same thing to do share one entry, so four dead ones stay short.
+    var entries = [];
+    all.forEach(function (k) {
+      var w = held[k].w;
+      var g = entries.filter(function (x) { return x.w.hint === w.hint && x.w.tab === w.tab; })[0];
+      if (g) { g.cameras.push(w.camera); g.since = Math.max(g.since, held[k].since); }
+      else entries.push({ k: k, w: w, cameras: [w.camera], since: held[k].since });
+    });
+    entries.forEach(function (g) { g.title = g.cameras.length > 1 ? g.w.many(g.cameras.join(', ')) : g.w.title; });
+    // On Ecrãs the stream bar already says it.
+    var groups = entries.filter(function (g) { return !(S.tab === 'ecras' && obsOn() && (g.k === 'stopped' || g.k === 'reconnecting')); });
+    var html = groups.length ? '<ul>' + groups.map(function (g) {
+      var w = g.w;
+      return '<li><span class="dot off" aria-hidden="true"></span><div><b>' + esc(g.title) + '</b><span>' + esc(w.hint) + '</span></div>' +
+        (w.tab && w.tab !== S.tab ? '<a href="#' + w.tab + '" data-goto="' + w.tab + '">' + esc(link[w.tab]) + '</a>' : '') + '</li>';
+    }).join('') + '</ul>' : '';
+    el.hidden = !html;
+    // Counted before Ecrãs filters, so the questions stay away there too.
+    $('main').classList.toggle('warned', entries.length > 0);
+    // Redrawn only on a change: a screen reader reads an alert again each time.
+    if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+    // Once scrolled past, the newest warning and how many more stay at the top.
+    var newest = entries.slice().sort(function (a, b) { return b.since - a.since; })[0];
+    var bar = newest ? '<span class="dot off" aria-hidden="true"></span><b>' + esc(newest.title) + '</b>' +
+      (entries.length > 1 ? '<span>+' + (entries.length - 1) + '</span>' : '') : '';
+    var sb = $('#warnBar');
+    if (sb.dataset.h !== bar) { sb.dataset.h = bar; sb.innerHTML = bar; }
+  }
+  // The full list is in the page's flow; this bar stands in for it once it is out of view.
+  function stickWarnings() {
+    var bar = $('#warnBar'), src = $('#warnings');
+    if (src.hidden) src = $('#streamBar');
+    // Under the header, and under the tabs where they run across the top.
+    var top = $(window.matchMedia('(max-width: 900px)').matches ? '.nav' : '.top').getBoundingClientRect().bottom;
+    bar.style.top = top + 'px';
+    bar.hidden = !bar.innerHTML || src.getBoundingClientRect().bottom > top;
+  }
+
   // The stream bar at the top of Ecrãs, and "No ar" in the top bar.
   function renderStream() {
     var st = S.stream, live = !!(st && st.active), air = $('#liveAir');
-    air.hidden = !live;
+    var warns = warnings(), dropped = !live && !!S.dropped;
+    var lost = !live && !dropped && !!S.lost;
+    renderWarnings(warns);
+    air.hidden = !live && !((dropped || lost) && obsOn());
+    // Ringed for anything but a stream that is getting through.
+    air.classList.toggle('stopped', dropped || lost || !!(live && st.reconnecting));
     tickStream();
-    var el = $('#streamBar'); if (!el) return;
-    el.hidden = !obsOn();
+    var el = $('#streamBar'); if (el) { el.hidden = !obsOn(); renderStreamBar(el, st, live, warns, dropped, lost); }
+    stickWarnings();
+  }
+  function renderStreamBar(el, st, live, warns, dropped, lost) {
     if (el.hidden || el.dataset.busy) return;
     var h = obsHealth(), problem = h.checked && !h.ready && h.problems && h.problems[0];
     var yt = S.ytStream || {}, ytLive = live && yt.live, expired = yt.connected && yt.expired;
     var test = !!(ytLive && ytLive.test), canTest = yt.connected && !expired;
     var missing = live || !st ? [] : readiness(h, problem, expired);
-    var key = [live, st && st.reconnecting, !!st, problem, ytLive && ytLive.link, expired, test, canTest,
+    var warned = warns.some(function (w) { return w.k !== 'stopped' && w.k !== 'reconnecting'; });
+    var key = [live, st && st.reconnecting, !!st, dropped, lost, canRepair(), yt.connected, warned, problem, ytLive && ytLive.link, expired, test, canTest,
       missing.map(function (m) { return m[1]; }).join(';')].join('|');
     if (el.dataset.key === key) return;
     el.dataset.key = key;
     var dot, title, sub, btn;
     if (live) {
       dot = 'live'; title = st.reconnecting ? t('painel.stream.a_religar') : test ? t('painel.stream.teste_no_ar') : t('painel.stream.no_ar');
-      sub = test ? t('painel.stream.teste_dica') :
+      sub = st.reconnecting ? t('painel.stream.sem_rede_dica') : test ? t('painel.stream.teste_dica') :
         t('painel.stream.no_ar_dica');
       btn = '<button class="btn dark" type="button" data-act="stream-stop">' + (test ? t('painel.stream.terminar_teste') : t('painel.stream.terminar')) + '</button>';
     } else if (!st) {
-      dot = 'off'; title = t('painel.stream.sem_obs');
-      sub = t('painel.stream.sem_obs_dica');
+      dot = 'off'; title = dropped ? t('painel.stream.parou') : t('painel.stream.sem_obs');
+      sub = (lost ? t('painel.stream.pode_parar') + ' ' : '') + (canRepair() ? t('painel.stream.sem_obs_dica') : t('painel.aviso.obs_no_pc'));
       btn = '<button class="btn primary" type="button" disabled>' + t('painel.stream.iniciar') + '</button>';
     } else {
-      dot = missing.length ? '' : 'ready'; title = missing.length ? t('painel.stream.fora_do_ar') : t('painel.stream.pronto');
-      sub = missing.length ? t('painel.stream.antes') :
+      var held_back = missing.length || warned;
+      dot = dropped ? 'off' : held_back ? '' : 'ready';
+      title = dropped ? t('painel.stream.parou') : held_back ? t('painel.stream.fora_do_ar') : t('painel.stream.pronto');
+      sub = dropped ? droppedHint() : missing.length ? t('painel.stream.antes') : warned ? t('painel.stream.veja_avisos') :
         yt.connected ? t('painel.stream.pronto_yt') :
         t('painel.stream.pronto_dica');
       btn = (canTest ? '<button class="btn" type="button" data-act="stream-test">' + t('painel.stream.teste') + '</button>' : '') +
-        '<button class="btn primary" type="button" data-act="stream-start">' + t('painel.stream.iniciar') + '</button>';
+        '<button class="btn' + (warned && !dropped ? '' : ' primary') + '" type="button" data-act="stream-start">' + t('painel.stream.iniciar') + '</button>';
     }
     el.innerHTML = '<span class="dot big ' + dot + '"></span>' +
       '<div class="grow"><h2>' + esc(title) + (live ? ' <span class="air-time" id="airTime"></span>' : '') + '</h2>' +
@@ -1296,7 +1418,7 @@
       (ytLive ? '<div class="yt-link"><span>' + t('painel.stream.no_youtube') + '</span><a href="' + esc(ytLive.link) + '" target="_blank" rel="noopener">' + esc(ytLive.link.replace(/^https:\/\//, '')) + '</a>' +
         '<button class="btn small" type="button" data-act="yt-copy" data-url="' + esc(ytLive.link) + '">' + t('painel.copiar') + '</button><span class="msg" role="status"></span></div>' : '') +
       '</div>' +
-      '<div class="row">' + (problem ? '<button class="btn" type="button" data-act="obs-repair">' + t('painel.stream.reparar') + '</button>' : '') + btn + '</div>' +
+      '<div class="row">' + (problem || (!st && canRepair()) ? '<button class="btn" type="button" data-act="obs-repair">' + t('painel.stream.reparar') + '</button>' : '') + btn + '</div>' +
       '<p class="msg" id="streamMsg" role="status"></p>';
     tickStream();
   }
@@ -1314,7 +1436,7 @@
   function tickStream() {
     var tx = hms(airMs()), air = $('#liveAir'), at = $('#airTime');
     var yl = S.ytStream && S.ytStream.live;
-    if (!air.hidden) air.textContent = yl && yl.test ? t('painel.stream.topo_teste', { tempo: tx }) : t('painel.stream.topo_no_ar', { tempo: tx });
+    if (!air.hidden) air.textContent = S.stream && S.stream.active && S.stream.reconnecting ? t('painel.stream.a_religar') : air.classList.contains('stopped') ? (S.dropped ? t('painel.stream.topo_parou') : t('painel.stream.topo_sem_obs')) : yl && yl.test ? t('painel.stream.topo_teste', { tempo: tx }) : t('painel.stream.topo_no_ar', { tempo: tx });
     if (at) at.textContent = tx;
   }
   function streamCall(btn, path, body) {
@@ -1642,13 +1764,14 @@
     var dot, title;
     if (c.demo) { dot = 'wait'; title = t('painel.caixa.demo'); }
     else if (bt !== 'ok') { dot = 'off'; title = t('painel.caixa.bt_desligado'); }
+    else if (boxSilent()) { dot = 'off'; title = t('painel.caixa.muda'); }
     else if (c.box.connected) { dot = 'on'; title = t('painel.caixa.ligado_a', { nome: sc.name || t('painel.caixa.caixa') }); }
     else { dot = 'wait'; title = t('painel.caixa.a_procura'); }
     var noDevices = !c.box.connected && S.devices !== null && !S.devices.length;
     var want = c.demo ? '' : bt !== 'ok' ? 'off' : noDevices ? 'none' : '';
     var html = '<div class="cx-status"><span class="dot big ' + dot + '"></span><div class="grow">' +
       '<h2>' + esc(title) + (c.box.connected && sc.address ? ' <code>' + esc(sc.address) + '</code>' : '') + '</h2>' +
-      (sc.message && !want ? '<p class="cx-msg">' + esc(sc.message) + '</p>' : '') +
+      (sc.message && !want && !boxSilent() ? '<p class="cx-msg">' + esc(sc.message) + '</p>' : '') +
       ((S.state || {}).input === 'serial' ? '<p class="hint">' + t('painel.caixa.nao_usada') + '</p>' : '') +
       (sc.saved && !c.box.connected ? '<p class="hint">' + t('painel.caixa.guardada', { endereco: '<code>' + esc(sc.saved) + '</code>' }) + '</p>' : '') +
       '</div></div>' +
@@ -3213,6 +3336,7 @@
       if (set.input === 'manual') return { s: 'ok', why: t('painel.wz.entrada_mao_ok') };
       if (set.input === 'serial') return (set.serial || {}).port ? { s: 'ok', why: t('painel.wz.cabo_ok', { porta: set.serial.port }) } : { s: 'todo', why: t('painel.wz.cabo_falta') };
       var box = realBox();
+      if (boxSilent()) return { s: 'bad', why: t('painel.aviso.caixa_muda') };
       if (!set.box_address && !box.connected) return { s: 'todo', why: t('painel.wz.clube_sem_caixa') };
       return { s: 'ok', why: box.connected ? t('painel.wz.caixa_agora') : t('painel.wz.caixa_ja') };
     }
@@ -3375,7 +3499,7 @@
       } else if (wzTicked('entrada')) {
         html += manual
           ? '<p class="hint">' + t('painel.wz.entrada_qr') + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>'
-          : '<ul class="wz-list">' + wzItem(set.box_address || box.connected ? 'on' : 'wait', t('painel.wz.caixa'), '<p class="hint">' + (box.connected ? t('painel.wz.caixa_agora') : set.box_address ? t('painel.wz.caixa_ja') :
+          : '<ul class="wz-list">' + wzItem(boxSilent() ? 'off' : set.box_address || box.connected ? 'on' : 'wait', t('painel.wz.caixa'), '<p class="hint">' + (boxSilent() ? t('painel.aviso.caixa_muda_dica') : box.connected ? t('painel.wz.caixa_agora') : set.box_address ? t('painel.wz.caixa_ja') :
             t('painel.wz.caixa_ligue')) + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>') + '</ul><p class="hint">' + t('painel.wz.caixa_depois') + '</p>';
       }
     } else if (id === 'obs') {
@@ -3792,11 +3916,15 @@
     gameEvents(); plantelEvents(); manualEvents(); sponsorEvents(); promoEvents(); defsEvents(); destEvents(); caixaEvents(); shortcutEvents(); updateEvents(); feedbackEvents(); ajudaEvents();
     transmissoesEvents(); ytEvents($('#definicoes'));
     streamEvents(); setupEvents();
-    $('#chips').addEventListener('click', function (e) {
-      var go = e.target.closest('[data-goto]');
-      if (go) { e.preventDefault(); showTab(go.dataset.goto); }
+    ['#chips', '#warnings'].forEach(function (id) {
+      $(id).addEventListener('click', function (e) {
+        var go = e.target.closest('[data-goto]');
+        if (go) { e.preventDefault(); showTab(go.dataset.goto); }
+      });
     });
-    window.addEventListener('resize', function () { fitPreview(); fitLook(); });
+    window.addEventListener('resize', function () { fitPreview(); fitLook(); stickWarnings(); });
+    window.addEventListener('scroll', stickWarnings, { passive: true });
+    $('#warnBar').addEventListener('click', function () { window.scrollTo(0, 0); });
     window.addEventListener('hashchange', function () { showTab(location.hash.slice(1)); });
 
     var start = location.hash.slice(1);

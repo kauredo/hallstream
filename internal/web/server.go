@@ -135,6 +135,9 @@ type Server struct {
 	camStates  []camState              // the cameras' health (under obsMu)
 	frames     []frameSample           // OBS's frame counts, one per health round, the last minute (under obsMu)
 	stream     *obsws.Stream           // nil when OBS can't be asked
+	// The stream stopped and the panel had not asked for it.
+	// wasActive is the last status OBS answered with, kept while it can't be asked.
+	wasActive, dropped, stopAsked bool
 
 	ytMu        sync.Mutex
 	yt          ytSaved

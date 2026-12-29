@@ -645,7 +645,7 @@ func TestCameraLiveKeys(t *testing.T) {
 // fakeWatch puts body in as the scene watch.
 func fakeWatch(s *Server, body func(stop <-chan struct{}, scene func(string, bool)) error) *int {
 	calls := 0
-	s.watch = func(_ obsws.Config, stop <-chan struct{}, scene func(string, bool)) error {
+	s.watch = func(_ obsws.Config, stop <-chan struct{}, scene func(string, bool), _ func(string)) error {
 		calls++
 		return body(stop, scene)
 	}

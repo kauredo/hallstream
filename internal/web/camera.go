@@ -457,7 +457,7 @@ func (s *Server) switchTo(n int, cam store.Camera) (warning string, err error) {
 	return warning, err
 }
 
-type watchFunc func(cfg obsws.Config, stop <-chan struct{}, scene func(name string, event bool)) error
+type watchFunc func(cfg obsws.Config, stop <-chan struct{}, scene func(name string, event bool), stream func(state string)) error
 
 // The scene watch's timing; tests shorten them.
 var (
@@ -505,7 +505,7 @@ func (s *Server) scenesOnce(wait time.Duration) (pause, next time.Duration) {
 		}
 	}()
 	start, seen := time.Now(), false
-	err := s.watch(cfg, stop, func(name string, event bool) { seen = true; s.sceneSeen(name, event) })
+	err := s.watch(cfg, stop, func(name string, event bool) { seen = true; s.sceneSeen(name, event) }, s.streamEvent)
 	close(done)
 	s.liveMu.Lock()
 	s.program, s.expect = "", nil

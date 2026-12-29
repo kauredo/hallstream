@@ -120,7 +120,8 @@
     { id: 64820, name: 'Clube Exemplo', age: 'Sub 14', gender: 'Feminino', slug: 'casa-sub14-f', squad_label: '' }
   ];
 
-  // Bluetooth: ?box=procura (searching, box not connected) or ?box=off (Bluetooth off). Default: connected.
+  // Bluetooth: ?box=procura (searching, box not connected), ?box=off (Bluetooth off) or ?box=mudo (connected, no data).
+  // Default: connected.
   var boxMode = (/[?&]box=([a-z]+)/.exec(location.search) || [])[1] || 'ligado';
   var BOX = 'C4:4F:33:12:A0:9B';
   function dev(address, name, rssi, services) {
@@ -143,7 +144,7 @@
     if (capMode === 'stopped' && !c.on) return { on: false, file: c.file, bytes: 52428800, frames: 1117000, dropped: 0, max: 52428800, stopped: 'cap' };
     return { on: c.on, file: c.file, bytes: c.file ? 150 + fr * 47 : 0, frames: fr, dropped: 0, max: 52428800, stopped: c.file && !c.on ? 'off' : '' };
   }
-  db.ble = boxMode === 'ligado' ? { connected: true, saved: BOX } : { connected: false, saved: '' };
+  db.ble = boxMode === 'ligado' || boxMode === 'mudo' ? { connected: true, saved: BOX } : { connected: false, saved: '' };
   db.settings.box_address = db.ble.saved;
   // The cable console: ?cabo=lendo (frames coming), aberta (port open, no data), erro (port busy), semporta (none saved).
   var caboMode = (/[?&]cabo=([a-z]+)/.exec(location.search) || [])[1] || '';
@@ -187,7 +188,7 @@
   function setupReply() { return reply(200, Object.assign({ pc: onPC }, JSON.parse(JSON.stringify(db.setup)))); }
   function scan() {
     if (boxMode === 'off') return { scanning: false, devices_seen: 0, bluetooth: 'off', message: 'O Bluetooth do computador está desligado ou não existe.', address: '', name: '', saved: db.ble.saved };
-    if (db.ble.connected) return { scanning: false, devices_seen: db.devices.length, bluetooth: 'ok', message: 'Ligado à caixa.', address: BOX, name: 'Livestream Stramatel', saved: db.ble.saved };
+    if (db.ble.connected) return { scanning: false, devices_seen: db.devices.length, bluetooth: 'ok', message: 'Ligado à caixa.', address: BOX, name: 'Livestream Stramatel', saved: db.ble.saved, silent: boxMode === 'mudo' };
     return { scanning: true, devices_seen: db.devices.length, bluetooth: 'ok', address: '', name: '', saved: db.ble.saved,
       message: 'Vejo ' + db.devices.length + ' dispositivos, mas nenhum parece a caixa. Feche a app SL Live Stream no tablet ou experimenta um da lista.' };
   }
@@ -199,7 +200,7 @@
     var sp = (db.sponsors[g.group_id] || []).concat(db.sponsors.geral || []);
     var principal = sp.filter(function (s) { return s.principal; })[0];
     return {
-      box: { connected: (db.settings.input === 'serial' ? serialStatus().linked : db.ble.connected), last_frame_at: db.ble.connected ? new Date(Date.now() - 1000).toISOString() : null, box_type: 'Pro', scan: scan() },
+      box: { connected: (db.settings.input === 'serial' ? serialStatus().linked : db.ble.connected), last_frame_at: db.ble.connected && boxMode !== 'mudo' ? new Date(Date.now() - 1000).toISOString() : null, box_type: 'Pro', scan: scan() },
       live: db.live,
       periods: [{ period: 1, home: 22, away: 19, home_points: 22, away_points: 19 }],
       game: {
@@ -290,10 +291,17 @@
   db.settings.obs.timeout_camera = tcamQ ? +tcamQ[1] : 0;
   db.settings.obs.screen_cameras = { desconto: db.settings.obs.timeout_camera, nada: ncamQ ? +ncamQ[1] : 0 };
 
-  // OBS as the panel sees it: ?obs=off (default), ready, problem, live, nokey, choose.
+  // Demo mode: ?demo=1.
+  if (/[?&]demo=1\b/.test(location.search)) db.demo = true;
+
+  // OBS as the panel sees it: ?obs=off (default), ready, problem, live, nokey, choose, dropped (the stream
+  // stopped by itself), lost (was live, OBS stopped answering), reconnect (live, not reaching the server).
   var obsMode = (/[?&]obs=([a-z]+)/.exec(location.search) || [])[1] || 'off';
-  var obsLive = obsMode === 'live' ? Date.now() - 4723000 : 0;
-  function streamNow() { return obsMode === 'off' ? null : { active: !!obsLive, reconnecting: false, duration_ms: obsLive ? Date.now() - obsLive : 0 }; }
+  var obsLost = obsMode === 'lost';
+  if (obsLost) obsMode = 'off';
+  var obsLive = obsMode === 'live' || obsMode === 'reconnect' ? Date.now() - 4723000 : 0;
+  var obsDropped = obsMode === 'dropped';
+  function streamNow() { return obsMode === 'off' ? null : { active: !!obsLive, reconnecting: !!obsLive && obsMode === 'reconnect', duration_ms: obsLive ? Date.now() - obsLive : 0 }; }
   // Camera health: ?health=ok (default), noimage, frozen, mixed (ok, no_image, frozen for cameras 1 to 3, ok for camera 4), skipped,
   // none (a server older than camera health: no cameras or skipped in the status).
   var healthQ = (/[?&]health=([a-z]+)/.exec(location.search) || [])[1] || 'ok';
@@ -614,12 +622,12 @@
       db.settings.desktop_shortcut = b && b.create ? 'created' : 'declined';
       return reply(200, { ok: true, path: b && b.create ? 'C:\\Users\\Clube\\Desktop\\Hallstream.lnk' : '' });
     }
-    if (p === '/api/obs/stream') return reply(200, { known: obsMode !== 'off', stream: streamNow(), youtube: ytSummary() });
+    if (p === '/api/obs/stream') return reply(200, { known: obsMode !== 'off', stream: streamNow(), dropped: obsDropped, lost: obsLost, youtube: ytSummary() });
     if (p === '/api/obs/stream/start') {
       if (yt.expired) return err(409, 'A ligação ao YouTube expirou. Em Definições > YouTube, carregue em Ligar ao YouTube outra vez.');
       if (obsMode === 'nokey') return err(409, 'Configure a conta do YouTube no OBS (Definições > Transmissão) uma vez.');
       if (b && b.test && (!yt.connected || yt.expired)) return err(409, 'A transmissão de teste precisa do YouTube ligado em Definições > YouTube.');
-      obsLive = Date.now(); ytLive = null; var ys = ytSummary();
+      obsLive = Date.now(); obsDropped = false; ytLive = null; var ys = ytSummary();
       if (ys && ys.live) { ys.live.thumbnail_set = false; if (b && b.test) Object.assign(ys.live, { test: true, privacy: 'private', title: 'Teste · ' + ys.live.title }); }
       return reply(200, { known: true, stream: streamNow(), youtube: ys });
     }

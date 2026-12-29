@@ -89,8 +89,10 @@ ON GAME DAY
 Before you start
 1. Put the tablet on the tripod, plugged in and facing the court, and
    open DroidCam.
-2. Close the SL Live Stream app on all phones and tablets. The box only
-   accepts one connection at a time.
+2. Close the SL Live Stream app on all phones and tablets, or turn their
+   Bluetooth off. The box only sends the score to one connection, and the
+   app keeps it. If the app was open today, unplug the box and plug it
+   back in.
 3. Switch on the scoreboard console and the PC. Hallstream opens by
    itself (or from the shortcut) and opens OBS.
 4. In the Screens tab, wait for the box to say "Connected" and for OBS
@@ -256,6 +258,11 @@ Open the Scoring tab in the panel.
   the box and try the ones with the strongest signal.
 - Press "Try". If it is the box, the program connects and remembers it
   for next time. If it isn't, it says so and you can try another.
+- If "The box is connected but has sent nothing for 10 seconds" appears,
+  check the console is on. Almost always the SL Live Stream app is open on
+  another device: close it (or turn that device's Bluetooth off), unplug
+  the box and plug it back in. If nothing changes, a phone can take over
+  from the Scoring tab.
 - If nothing works, send the file dados\bluetooth.log, which keeps
   everything the program saw.
 
@@ -375,8 +382,9 @@ again.
 
 IF SOMETHING GOES WRONG
 
-- The box won't connect: check that the SL Live Stream app is closed on
-  the phone and the tablet, and see the Scoring tab.
+- The box won't connect, or connects but doesn't send the score: check
+  that the SL Live Stream app is closed on the phone and the tablet,
+  unplug the box and plug it back in, and see the Scoring tab.
 - OBS isn't "Ready", or the graphics don't appear: press "Repair" in
   the Screens tab, or "Set up OBS" in Settings.
 - OBS won't connect: if it asks about safe mode, choose normal mode. In

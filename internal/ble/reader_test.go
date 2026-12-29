@@ -2,9 +2,12 @@ package ble
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kauredo/hallstream/internal/state"
 )
 
 func TestLikely(t *testing.T) {
@@ -216,4 +219,90 @@ func TestCloseDropsTheBox(t *testing.T) {
 	if len(radio.links) != 1 || radio.links[0].Connected() {
 		t.Fatalf("Close left the box connected: %+v", radio.links)
 	}
+}
+
+// A box can accept the connection and send its score to another one: with
+// nothing after the first read it is reported silent, until it sends.
+func TestSilentBox(t *testing.T) {
+	var mu sync.Mutex
+	now := time.Unix(0, 0)
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	var scan state.Scan
+	hex := 0
+	radio := &fakeRadio{ads: []Advert{{Address: "box", Name: "Livestream Stramatel"}}, boxes: map[string]error{"box": nil}}
+	r := New(&Reader{
+		Radio:  radio,
+		Now:    clock,
+		Status: func(s state.Scan) { mu.Lock(); scan = s; mu.Unlock() },
+		Log: func(line string) {
+			if strings.Contains(line, " bytes ") {
+				mu.Lock()
+				hex++
+				mu.Unlock()
+			}
+		},
+		Settle: time.Millisecond, Watch: time.Millisecond,
+	})
+	go r.Run()
+	wait := func(what string, ok func(state.Scan) bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			mu.Lock()
+			s := scan
+			mu.Unlock()
+			if ok(s) {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%s: %+v", what, s)
+			}
+		}
+	}
+	silent := func(s state.Scan) bool { return s.Silent }
+	heard := func(s state.Scan) bool { return !s.Silent && s.Address == "box" }
+	wait("never connected", heard)
+
+	advance(silentAfter - time.Second)
+	time.Sleep(20 * time.Millisecond)
+	wait("silent before its time", heard)
+	advance(time.Second)
+	wait("never reported silent", silent)
+	for range 30 {
+		r.onFrame([]byte{0xab})
+	}
+	wait("still silent after a frame", heard)
+	advance(silentAfter)
+	wait("never silent again", silent)
+
+	// A time-out: the console repeats a clock and score that don't move.
+	same := []byte("31010000000000000000")
+	for range 20 {
+		r.onFrame(same)
+		advance(silentAfter - time.Second)
+	}
+	r.onFrame(same)
+	wait("an unchanged score counted as silence", heard)
+	advance(silentAfter)
+	wait("never silent after the time-out", silent)
+
+	mu.Lock()
+	if hex != rawLogged {
+		t.Errorf("%d messages logged as hex, want the first %d", hex, rawLogged)
+	}
+	mu.Unlock()
+
+	radio.mu.Lock()
+	link := radio.links[0]
+	radio.mu.Unlock()
+	link.Disconnect()
+	wait("silent after the link dropped", func(s state.Scan) bool { return !s.Silent && s.Address == "" })
+
+	// The new connection gets its own ten seconds.
+	advance(silentAfter)
+	wait("never reconnected", heard)
+	time.Sleep(20 * time.Millisecond)
+	wait("silent as soon as it reconnected", heard)
+	advance(silentAfter)
+	wait("never silent after reconnecting", silent)
 }

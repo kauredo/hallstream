@@ -24,6 +24,7 @@
   </div>
 </header>
 <div class="banner" id="offline" hidden data-i18n="painel.offline"></div>
+<button type="button" class="warn-bar" id="warnBar" hidden></button>
 
 <div class="shell">
   <nav class="nav" role="tablist" data-i18n-attr="aria-label:painel.nav.secoes">
@@ -39,6 +40,7 @@
   </nav>
 
   <main>
+    <div class="warnings" id="warnings" role="alert" hidden></div>
     <div class="ask" id="checkAsk" hidden>
       <img src="/assets/icon/apple-touch-icon.png" alt="" width="44" height="44">
       <p class="txt"><b data-i18n="painel.atualizacao.perguntar"></b><span class="hint" data-i18n="painel.atualizacao.perguntar_dica"></span></p>

@@ -213,6 +213,14 @@ func TestSettingsScreenCameras(t *testing.T) {
 	if o = put(nil, 4); !maps.Equal(o.ScreenCameras, map[string]int{"nada": 1, "desconto": 4}) || o.TimeoutCamera != 4 {
 		t.Errorf("timeout_camera alone: %v timeout %d", o.ScreenCameras, o.TimeoutCamera)
 	}
+	set := s.Store.Settings()
+	set.OBS.ScreenCameras, set.PhoneAccess, set.PIN = map[string]int{"nada": 3}, true, "x"
+	if code := call(t, s, "PUT", "/api/settings", set, nil); code != 400 {
+		t.Fatalf("bad PIN: %d", code)
+	}
+	if n := s.Store.Settings().OBS.ScreenCameras["nada"]; n != 1 {
+		t.Errorf("a refused save changed screen_cameras.nada to %d", n)
+	}
 }
 
 // timeout_camera mirrors screen_cameras.desconto, so an older version keeps
@@ -329,7 +337,7 @@ func TestSaveCamerasFromSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := s.Store.Settings().OBS
-	if o.GraphicsScene != "Grafismo" || len(o.Cameras) != 1 || o.Cameras[0] != (store.Camera{Source: "Tablet", Scene: "Câmara 1"}) || o.CameraFull != full {
+	if o.GraphicsScene != "Grafismo" || len(o.Cameras) != 1 || o.Cameras[0] != (store.Camera{Source: "Tablet", Scene: "Câmara 1"}) || o.CameraFull == nil || *o.CameraFull != *full {
 		t.Errorf("%+v", o)
 	}
 	s.saveCameras(obsws.Report{Cameras: []obsws.ReportCamera{{Source: "Webcam"}}})

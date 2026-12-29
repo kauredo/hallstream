@@ -604,10 +604,6 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	req := s.Store.Settings()
-	// Decoding would merge into the steps map, the cameras and the
-	// placements the store shares with req.
-	req.FirstSetup = store.FirstSetup{}
-	req.OBS.Cameras, req.OBS.CameraFulls = nil, nil
 	if !decode(w, r, &req) {
 		return
 	}

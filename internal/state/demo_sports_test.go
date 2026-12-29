@@ -385,7 +385,7 @@ func TestDemoIsMutedAndRestored(t *testing.T) {
 				history++
 			}
 		}
-		m.SetDemo(true)
+		m.setDemo(true, func(<-chan struct{}) {}) // the test drives the loop: a second one would race the fake clock
 		if !play(sport.Get(id), func(l Live) { m.update(l, true) }, hold) {
 			t.Fatalf("%s: the game did not finish", id)
 		}

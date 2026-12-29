@@ -224,8 +224,7 @@ const DefaultCrest = "/assets/crest.svg"
 type FirstSetup struct {
 	Done  string `json:"done"`  // RFC 3339 when finished, "" before
 	Later bool   `json:"later"` // "Agora não": no banner, the flow stays in Definições
-	// Steps maps a step id to "done" (ticked by hand) or "skipped". Replace
-	// the map to change it: Settings() hands out copies that share it.
+	// Steps maps a step id to "done" (ticked by hand) or "skipped".
 	Steps map[string]string `json:"steps"`
 }
 
@@ -591,6 +590,29 @@ func (s *Store) writeJSON(name string, v any) error {
 	return WriteFile(filepath.Join(s.Dir, name), b)
 }
 
+// clone is s sharing no slice, map or pointer with it, so what the store
+// keeps and what a caller holds can change apart.
+func (s Settings) clone() Settings {
+	full := func(f *obsws.Full) *obsws.Full {
+		if f == nil {
+			return nil
+		}
+		c := *f
+		return &c
+	}
+	s.OBS.CameraFull = full(s.OBS.CameraFull)
+	s.OBS.Cameras = slices.Clone(s.OBS.Cameras)
+	s.OBS.CameraFulls = maps.Clone(s.OBS.CameraFulls)
+	for k, f := range s.OBS.CameraFulls {
+		s.OBS.CameraFulls[k] = full(f)
+	}
+	s.OBS.ScreenCameras = maps.Clone(s.OBS.ScreenCameras)
+	s.ClubTeams = slices.Clone(s.ClubTeams)
+	s.FirstSetup.Steps = maps.Clone(s.FirstSetup.Steps)
+	s.Overlay.Hide = slices.Clone(s.Overlay.Hide)
+	return s
+}
+
 func cloneGame(g Game) Game {
 	if g.FPBGameID != nil {
 		id := *g.FPBGameID
@@ -646,7 +668,7 @@ func NewID() string {
 func (s *Store) Settings() Settings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.settings
+	return s.settings.clone()
 }
 
 func (s *Store) SaveSettings(v Settings) error {
@@ -656,7 +678,7 @@ func (s *Store) SaveSettings(v Settings) error {
 	if err := s.writeJSON("settings.json", v); err != nil {
 		return err
 	}
-	s.settings = v
+	s.settings = v.clone()
 	return nil
 }
 
@@ -689,13 +711,13 @@ func (s *Store) SetClubSeason(v string) error {
 func (s *Store) UpdateSettings(fn func(*Settings)) (Settings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := s.settings
+	v := s.settings.clone()
 	fn(&v)
 	v.OBS.mirrorTimeout(s.settings.OBS)
 	if err := s.writeJSON("settings.json", v); err != nil {
 		return Settings{}, err
 	}
-	s.settings = v
+	s.settings = v.clone() // fn may have kept a reference into v
 	return v, nil
 }
 

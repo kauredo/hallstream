@@ -362,8 +362,6 @@
       if (updateRunning(s && s.update)) followUpdate();
       renderFeedback();
       refreshInicio();
-      var dl = $('#dLang');
-      if (dl && s && s.langs && dl.options.length !== s.langs.length) dl.innerHTML = langOptions(s.langs);
       var dz = $('#dTz');
       if (dz && s && s.timezone && !(S.settings.club || {}).timezone) dz.options[0].textContent = t('painel.clube.fuso_pais_n', { fuso: s.timezone.replace(/_/g, ' ') });
       // The PC card needs the status: draw it once it comes in.
@@ -1874,7 +1872,9 @@
     var html = '<div class="cx-status"><span class="dot big ' + dot + '"></span><div class="grow">' +
       '<h2>' + esc(title) + (c.box.connected && sc.address ? ' <code>' + esc(sc.address) + '</code>' : '') + '</h2>' +
       (sc.message && !want && !boxSilent() ? '<p class="cx-msg">' + esc(sc.message) + '</p>' : '') +
-      ((S.state || {}).input === 'serial' ? '<p class="hint">' + t('painel.caixa.nao_usada') + '</p>' : '') +
+      // The Bluetooth reader stays linked whatever the input is; the demo's score comes from neither.
+      (!c.demo && (S.state || {}).input === 'serial' ? '<p class="hint">' + t('painel.caixa.nao_usada') + '</p>' : '') +
+      (!c.demo && (S.state || {}).input === 'manual' ? '<p class="hint">' + t('painel.caixa.nao_usada_telemovel') + '</p>' : '') +
       (sc.saved && !c.box.connected ? '<p class="hint">' + t('painel.caixa.guardada', { endereco: '<code>' + esc(sc.saved) + '</code>' }) + '</p>' : '') +
       '</div></div>' +
       (sc.saved ? '<div class="row" style="margin-top:12px;align-items:center"><button class="btn" data-act="cx-forget">' + t('painel.caixa.esquecer') + '</button>' +
@@ -2529,9 +2529,10 @@
   }
 
   /* ================= 6. DEFINIÇÕES ================= */
-  function langOptions(langs) {
+  // From /i18n.js, so a list is whole from its first draw.
+  function langOptions() {
     var cur = S.settings.lang || 'pt';
-    return langs.map(function (l) { return '<option value="' + esc(l.code) + '"' + (l.code === cur ? ' selected' : '') + '>' + esc(l.name) + '</option>'; }).join('');
+    return window.HS_LANGS.map(function (l) { return '<option value="' + esc(l.code) + '"' + (l.code === cur ? ' selected' : '') + '>' + esc(l.name) + '</option>'; }).join('');
   }
 
   // autoWords are the words of the "open at sign-in" switch on this system.
@@ -2555,11 +2556,10 @@
         : '<div class="row" style="align-items:center"><p class="hint grow">' + t('painel.definicoes.setup_dica') + '</p>' +
           '<button class="btn primary" type="button" data-act="setup-open">' + (Object.keys(fs.steps || {}).length ? t('painel.continuar') : t('painel.comecar')) + '</button></div>') + '</div>';
     }
-    var langs = (S.status && S.status.langs) || [{ code: s.lang || 'pt', name: t('data.nome') }];
     html += '<div class="card"><h2>' + t('painel.definicoes.idioma') + '</h2>' +
       '<p class="hint">' + t('painel.definicoes.idioma_dica') + '</p>' +
       '<div class="row" style="align-items:center"><select id="dLang" style="max-width:420px" aria-label="' + t('painel.definicoes.idioma') + '">' +
-      langOptions(langs) +
+      langOptions() +
       '</select><span class="msg" role="status"></span></div></div>';
     html += '<div class="card"><h2>' + t('painel.atualizacao.titulo') + '</h2>' +
       '<div class="row" style="align-items:center"><label class="switch"><input type="checkbox" id="dUpdates"' + (s.update_check ? ' checked' : '') + '><i></i>' + t('painel.atualizacao.avisar') + '</label><span class="msg" role="status"></span></div>' +
@@ -3422,10 +3422,21 @@
     var st = S.state || {};
     return st.demo ? {} : st.box || (S.status && S.status.box) || {};
   }
+  // What the selected source still lacks, or that it is ready.
+  function sourceStatus() {
+    var st = S.status || {}, set = S.settings || {};
+    // By phone it is not ready while no phone can reach the panel.
+    if (set.input === 'manual') return !set.phone_access || !st.lan_url ? { s: 'todo', why: t('painel.wz.entrada_sem_acesso') } : { s: 'ok', why: t('painel.wz.entrada_mao_ok') };
+    if (set.input === 'serial') return (set.serial || {}).port ? { s: 'ok', why: t('painel.wz.cabo_ok', { porta: set.serial.port }) } : { s: 'todo', why: t('painel.wz.cabo_falta') };
+    var box = realBox();
+    if (boxSilent()) return { s: 'bad', why: t('painel.aviso.caixa_muda') };
+    if (!set.box_address && !box.connected) return { s: 'todo', why: t('painel.wz.clube_sem_caixa') };
+    return { s: 'ok', why: box.connected ? t('painel.wz.caixa_agora') : t('painel.wz.caixa_ja') };
+  }
   function wzStatus(id) {
     var st = S.status || {}, set = S.settings || {}, y = S.yt || st.youtube || {};
     if (id === 'idioma') {
-      var lang = ((st.langs || []).filter(function (l) { return l.code === (set.lang || 'pt'); })[0] || {}).name || t('data.nome');
+      var lang = (window.HS_LANGS.filter(function (l) { return l.code === (set.lang || 'pt'); })[0] || {}).name || t('data.nome');
       return wzTicked('idioma') ? { s: 'ok', why: t('painel.wz.idioma_ok', { lingua: lang }) } : { s: 'todo', why: t('painel.wz.idioma_falta') };
     }
     if (id === 'clube') {
@@ -3438,14 +3449,9 @@
       return { s: 'ok', why: t('painel.wz.clube_ok_nome', { clube: (set.club && set.club.name) || '' }) };
     }
     if (id === 'entrada') {
-      if (!wzTicked('entrada')) return { s: 'todo', why: t('painel.wz.entrada_falta') };
-      // Ticked is not ready while no phone can reach the panel.
-      if (set.input === 'manual') return !set.phone_access || !st.lan_url ? { s: 'todo', why: t('painel.wz.entrada_sem_acesso') } : { s: 'ok', why: t('painel.wz.entrada_mao_ok') };
-      if (set.input === 'serial') return (set.serial || {}).port ? { s: 'ok', why: t('painel.wz.cabo_ok', { porta: set.serial.port }) } : { s: 'todo', why: t('painel.wz.cabo_falta') };
-      var box = realBox();
-      if (boxSilent()) return { s: 'bad', why: t('painel.aviso.caixa_muda') };
-      if (!set.box_address && !box.connected) return { s: 'todo', why: t('painel.wz.clube_sem_caixa') };
-      return { s: 'ok', why: box.connected ? t('painel.wz.caixa_agora') : t('painel.wz.caixa_ja') };
+      // settings.input has a default, so a ready source still asks to be confirmed, like the language.
+      var src = sourceStatus();
+      return src.s === 'ok' && !wzTicked('entrada') ? { s: 'todo', why: t('painel.wz.entrada_confirme') } : src;
     }
     if (id === 'obs') {
       var o = st.obs || {}, h = o.health || {};
@@ -3625,8 +3631,7 @@
     }
     var id = WZ[cur].id, set = S.settings, off = pc ? '' : ' disabled';
     if (id === 'idioma') {
-      var langs = (S.status && S.status.langs) || [{ code: set.lang || 'pt', name: t('data.nome') }];
-      html = '<p>' + t('painel.wz.idioma_texto') + '</p><select id="wLang" style="max-width:420px" aria-label="' + t('painel.wz.idioma') + '"' + off + '>' + langOptions(langs) + '</select>' +
+      html = '<p>' + t('painel.wz.idioma_texto') + '</p><select id="wLang" style="max-width:420px" aria-label="' + t('painel.wz.idioma') + '"' + off + '>' + langOptions() + '</select>' +
         '';
     } else if (id === 'clube') {
       var c = set.club || {};
@@ -3663,16 +3668,17 @@
         opt('console', t('painel.marcar.consola'), t('painel.marcar.consola_dica'), !manual && !cable) +
         opt('serial', t('painel.marcar.cabo'), t('painel.marcar.cabo_dica'), cable) +
         opt('manual', t('painel.marcar.telemovel'), t('painel.marcar.telemovel_dica'), manual) + '</div>';
-      if (wzTicked('entrada') && cable) {
+      if (cable) {
         html += '<ul class="wz-list">' + wzItem(box.connected ? 'on' : 'wait', t('painel.marcar.cabo'), '<p class="hint">' +
           ((set.serial || {}).port ? t('painel.wz.cabo_ok', { porta: esc(set.serial.port) }) : t('painel.wz.cabo_falta')) + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>') + '</ul>';
-      } else if (wzTicked('entrada')) {
+      } else if (!manual || wzTicked('entrada')) {
+        // Scoring by phone is saved first, so the footer's button is the only one until then.
         html += manual
           ? (set.phone_access && S.status && S.status.lan_url
             ? '<p class="hint">' + t('painel.wz.entrada_qr') + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>'
             : '<div id="wzPhoneNet">' + phoneHtmlScore() + '</div>')
           : '<ul class="wz-list">' + wzItem(boxSilent() ? 'off' : set.box_address || box.connected ? 'on' : 'wait', t('painel.wz.caixa'), '<p class="hint">' + (boxSilent() ? t('painel.aviso.caixa_muda_dica') : box.connected ? t('painel.wz.caixa_agora') : set.box_address ? t('painel.wz.caixa_ja') :
-            t('painel.wz.caixa_ligue')) + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>') + '</ul><p class="hint">' + t('painel.wz.caixa_depois') + '</p>';
+            t('painel.wz.caixa_ligue')) + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>') + '</ul>' + (wzTicked('entrada') ? '<p class="hint">' + t('painel.wz.caixa_depois') + '</p>' : ''); // "done once the box connects" holds for a saved step
       }
     } else if (id === 'obs') {
       html = '<p>' + t('painel.wz.obs_texto') + '</p>';

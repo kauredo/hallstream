@@ -8,7 +8,6 @@ A free tool for amateur clubs that stream their games. Hallstream reads the scor
 
 - Reads the score, clock, fouls and timeouts from a Stramatel Stream Box over Bluetooth, with no operator typing. Tested on basketball only.
 - Reads a Daktronics All Sport 5000 (basketball, volleyball) or a Bodet Scorepad (basketball, handball) on a serial cable, through a USB adapter. Built from the manuals; no real console has been read yet.
-- Reads a Daktronics All Sport 5000 (basketball, volleyball) or a Bodet Scorepad (basketball, handball) on a serial cable, through a USB adapter. Built from the manuals; no real console has been read yet.
 - Scores any of the five sports from a phone, with the rules of each sport (periods, sets, fouls, suspensions, cards).
 - Serves the overlay as an OBS browser source:
   - scoreboard

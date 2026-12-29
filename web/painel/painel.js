@@ -496,14 +496,15 @@
     if (S.fpbGamesErr) html += '<p class="alert" style="margin-top:12px">' + esc(S.fpbGamesErr) + '</p>';
     if (S.fpbGames) html += renderFpbGames();
     html += '</div>';
-    if (g) html += fixturesCard(g);
+    // Right after a team is made the opponent comes first, with one save above the fold.
+    if (g && !made) html += fixturesCard(g);
 
     html += '<div class="card"><h2>' + t('painel.jogo.adversario') + (d.fpb_game_id ? ' <span class="badge">FPB</span>' : '') + '</h2>' +
       (made ? '<p class="msg ok" id="jMade" role="status">' + t('painel.jogo.escalao_criado', { nome: esc(made.name) }) + '</p>' : '') +
       '<div class="opp">' +
-      '<div><div class="crest-tile" id="jCrest" style="--opp:' + esc(color) + '">' +
+      '<div class="opp-crest"><div class="crest-tile" id="jCrest" style="--opp:' + esc(color) + '">' +
         (a.crest_url ? '<img src="' + esc(a.crest_url) + '" alt="' + t('painel.jogo.emblema_alt') + '">' : esc(a.short || initials(a.name))) + '</div>' +
-        '<div class="stack" style="margin-top:10px">' +
+        '<div class="stack">' +
         '<label class="btn small filebtn" style="width:100%">' + t('painel.jogo.carregar_emblema') + '<input type="file" id="jCrestFile" accept="image/png,image/jpeg,image/svg+xml"></label>' +
         (a.crest_url ? '<button class="btn quiet small" data-act="crest-clear" style="width:100%">' + t('painel.retirar') + '</button>' : '') +
         '<span class="msg"></span></div></div>' +
@@ -523,6 +524,7 @@
         (!a.color && d.fpb_game_id ? '<p class="hint" style="margin-top:6px">' + t('painel.jogo.cor_do_emblema') + '</p>' : '') +
         '</div>' +
       '</div></div></div>';
+    if (g && made) html += fixturesCard(g);
 
     html += '<div class="card"><h2>' + t('painel.jogo.detalhes') + '</h2><div class="cols">' +
       '<label class="field"><span>' + t('painel.jogo.data_hora') + '</span><input type="datetime-local" id="jStart" value="' + esc(toInputDT(d.start)) + '"></label>' +
@@ -576,7 +578,7 @@
         '<span class="ha">' + (f.home ? t('painel.topo.casa') : t('painel.topo.fora')) + (f.cal ? '<small>' + t('painel.calendario.do_link') + '</small>' : '') + '</span></button>' +
         (f.cal ? '' : '<button class="btn quiet small" data-act="del-fixture" data-fid="' + esc(f.id) + '" aria-label="' + t('painel.calendario.apagar_jogo', { adversario: esc(o.name) }) + '">' + t('painel.apagar') + '</button>') + '</div>';
     }).join('') + '</div>';
-    html += '<details class="fx-add"' + (all.length ? '' : ' open') + '><summary>' + t('painel.calendario.juntar') + '</summary>' +
+    html += '<details class="fx-add"' + (all.length || (S.made && S.made.id === g.id) ? '' : ' open') + '><summary>' + t('painel.calendario.juntar') + '</summary>' +
       '<form id="fxForm" class="stack" style="margin-top:12px"><div class="cols">' +
         '<label class="field"><span>' + t('painel.jogo.data_hora') + '</span><input type="datetime-local" id="fxStart" required></label>' +
         '<label class="field"><span>' + t('painel.calendario.onde') + '</span><select id="fxHome"><option value="1">' + t('painel.calendario.em_casa') + '</option><option value="0">' + t('painel.calendario.fora') + '</option></select></label>' +
@@ -765,7 +767,7 @@
           return loadGroups().then(function () {
             S.draft.group_id = g.id;
             S.made = g;
-            // Focus once the calendar is in: it would push the opponent off the screen afterwards.
+            // Focus once the calendar is in: its load redraws the tab.
             return loadFixtures(g.id).then(function () {
               var opp = $('#jName'); if (opp) { opp.closest('.card').scrollIntoView(); opp.focus({ preventScroll: true }); }
               loadPlayers(g.id).then(refreshSquadCard);
@@ -3547,7 +3549,7 @@
       var w = WZ[cur], st = wzStatus(w.id), tag = WZ_TAG[st.s], y = S.yt || {};
       h = '<div class="wz-top"><span class="wz-count">' + t('painel.wz.passo_n', { n: cur + 1, total: WZ.length }) + '</span>' +
         '<span class="wz-state st-' + st.s + '"><span class="dot ' + tag[0] + '"></span>' + tag[1] + '</span></div>' +
-        '<h2>' + esc(w.title) + '</h2><p class="wz-why' + (st.s === 'bad' ? ' bad' : '') + '">' + esc(st.why) + '</p>';
+        '<h2>' + esc(w.title) + '</h2><p class="wz-why' + (st.s === 'bad' ? ' bad' : '') + '">' + (saidBelow(st.why) ? '' : esc(st.why)) + '</p>';
       n = (cur > 0 ? '<button class="btn" type="button" data-wz="' + (cur - 1) + '">' + t('painel.anterior') + '</button>' : '') + '<span class="grow"></span>' +
         (w.id === 'youtube' && S.setup.pc && !y.connected && streamDest().service !== 'rtmp' && st.s !== 'skip' ? '<button class="btn quiet" type="button" data-wz-act="yt-skip">' + t('painel.wz.saltar') + '</button>' : '') +
         (cur < WZ.length - 1 ? '<button class="btn primary" type="button" data-wz="' + (cur + 1) + '">' + nextLabel() + '</button>' :
@@ -3563,6 +3565,12 @@
     var yc = !!(S.yt && S.yt.connected);
     $all('#wzBody .wz-how').forEach(function (x) { x.hidden = yc; });
     if (force || nav.dataset.h !== n) { nav.dataset.h = n; nav.innerHTML = n; }
+  }
+
+  // The import's error beside "Guardar o clube", while that row shows.
+  function saidBelow(why) {
+    var m = $('#wzSaveMsg');
+    return !!m && m.textContent === why && canRetryFetch();
   }
 
   // Changed on screen and not saved yet: every draw starts from the saved values.
@@ -3858,12 +3866,16 @@
       refreshInicio();
       // Said again beside the button, where the eyes are.
       var m = S.tab === 'inicio' && S.setupStep === wzIndex('clube') && $('#wzSaveMsg');
-      if (m && S.clubErr) { m.className = 'msg err'; m.textContent = S.clubErr; }
+      if (m && S.clubErr) { m.className = 'msg err'; m.textContent = S.clubErr; refreshInicio(); }
     });
   }
 
   function setupEvents() {
     var root = $('#inicio');
+    // A browser tab asks before a reload drops what was typed on a step.
+    window.addEventListener('beforeunload', function (e) {
+      if (S.tab === 'inicio' && !S.wzSaving && wzDirty()) { e.preventDefault(); e.returnValue = ''; }
+    });
     ytEvents(root);
     root.addEventListener('input', function (e) {
       if (e.target.matches('[aria-invalid]')) {

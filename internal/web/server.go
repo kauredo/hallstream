@@ -49,6 +49,7 @@ type Server struct {
 	Files   fs.FS         // holds overlay/, painel/, fonts/, assets/
 	Version string
 	Port    int
+	LAN     bool // listening on the hall's network, decided at start
 	Log     func(string)
 	// Shortcut makes the desktop shortcut and returns its path; nil where
 	// the system has none (anything but Windows).
@@ -498,7 +499,7 @@ func isLocalIP(ip string) bool {
 
 // LanIP is the first private IPv4 address, for the phone link.
 func LanIP() string {
-	addrs, _ := net.InterfaceAddrs()
+	addrs, _ := interfaceAddrs()
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok && n.IP.IsPrivate() && n.IP.To4() != nil {
 			return n.IP.String()
@@ -572,8 +573,10 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	if !cachedAt.IsZero() {
 		cached = &cachedAt
 	}
+	// The setting only reaches the network at the next start: no address before that.
+	phone := s.Store.Settings().PhoneAccess
 	lan := ""
-	if s.Store.Settings().PhoneAccess {
+	if phone && s.LAN {
 		if ip := LanIP(); ip != "" {
 			lan = fmt.Sprintf("http://%s:%d/painel", ip, s.Port)
 		}
@@ -583,6 +586,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"port":             s.Port,
 		"overlay_url":      fmt.Sprintf("http://127.0.0.1:%d/overlay", s.Port),
 		"lan_url":          lan,
+		"lan_restart":      phone && !s.LAN,
 		"box":              s.State.Snapshot().Box,
 		"obs":              s.obsStatus(),
 		"youtube":          s.ytStatus(isLoopback(r.RemoteAddr)),

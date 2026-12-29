@@ -130,6 +130,16 @@ a { color: var(--marcador); text-underline-offset: 3px; }
 .warnings a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 /* Nothing else asks for attention between a warning and the controls it points at. */
 main.warned > .ask { display: none; }
+#jNewGroup .msg { flex-basis: 100%; }
+#jNewGroup .msg:empty { display: none; }
+#tab-jogo:has(#jNewGroup) > .lead { display: none; }
+/* One first action on a new install: the setup, and Criar beside it draws outlined. */
+main:has(#jNewGroup) > #setupAsk .btn.primary { background: var(--marcador); color: var(--soalho); }
+main:not(.warned):not(:has(#updateOffer:not([hidden]))):has(> #setupAsk:not([hidden])) #jNewGroup .btn.primary { background: transparent; color: var(--marcador); }
+/* One question at a time on a new install: the setup first, and it covers no update offer. */
+#setupAsk:not([hidden]) ~ :is(#checkAsk, #shortcutAsk) { display: none; }
+main:has(#updateOffer:not([hidden])) > #setupAsk,
+main:has(> #tab-inicio:not([hidden])) > :is(#checkAsk, #shortcutAsk) { display: none; }
 .warn-bar {
   position: fixed; left: 216px; right: 0; z-index: 14;
   display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 40px;
@@ -290,6 +300,11 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 #plantel .btn.primary:not([data-act="save-group"]):hover,
 #definicoes .btn.primary:not([data-act="save-settings"]):hover,
 #inicio .btn.primary:not(.wz-nav .btn):hover { background: var(--vela); border-color: var(--marcador); }
+/* A phone gets nowhere until access is on and Hallstream restarted: Seguinte steps back. */
+#wzPhoneNet [data-act="phone-on"] { background: var(--marcador); color: var(--soalho); }
+#wzCard:has(#wzPhoneNet [data-act="phone-on"], #wzPhoneNet .warn) .wz-nav .btn.primary { background: transparent; color: var(--marcador); }
+#jogo .card { scroll-margin-top: 80px; }
+#jMade { margin: 0 0 12px; }
 #inicio .btn.primary:disabled, #definicoes .btn.primary:disabled { background: transparent; border-color: var(--tinta-2); color: var(--tinta-2); }
 
 .msg { font-weight: 600; font-size: 15px; min-height: 1px; }
@@ -369,8 +384,10 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 
 .opp { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 20px; align-items: start; }
 .opp .crest-tile { margin: 0 auto; }
+.opp .filebtn { white-space: normal; padding: 4px 12px; line-height: 1.15; text-align: center; }
 .filebtn { position: relative; overflow: hidden; }
-.filebtn input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.filebtn input[type="file"], .colorbtn input[type="color"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.colorbtn i { width: 24px; height: 24px; border-radius: var(--raio); box-shadow: 0 0 0 3px var(--marcador); border: 2px solid var(--soalho-claro); }
 .filebtn:has(input:focus-visible) { outline: 3px solid var(--marcador); outline-offset: 2px; }
 .filename { font-size: 15px; color: var(--tinta-2); align-self: center; overflow-wrap: anywhere; }
 .crest-tile {
@@ -706,12 +723,24 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
 /* ---------- Configuração inicial ---------- */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .wz-steps { list-style: none; margin: 0 0 24px; padding: 0 0 0 8px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; border-bottom: 1px solid var(--regra); }
+.wz-steps li { display: grid; }
 .wz-steps button {
   position: relative; isolation: isolate;
   width: 100%; min-height: 52px; display: flex; align-items: baseline; gap: 8px; padding: 8px 12px;
-  border: 0; border-radius: 0; background: transparent; color: var(--marcador);
+  border: 2px solid transparent; border-radius: var(--raio); background: transparent; color: var(--marcador);
   font-stretch: var(--estreito); font-weight: 700; font-size: 18px; line-height: 1.1; text-align: left; cursor: pointer;
 }
+/* A shape for each state: done is boxed with a tick, to do is dashed, a problem has a "!". The open step is filled. */
+.wz-steps button.st-ok { border-color: var(--marcador); }
+.wz-steps button:is(.st-todo, .st-wait, .st-skip) { border: 2px dashed var(--marcador-60); }
+.wz-steps button.st-bad { border-color: var(--lampada-funda); }
+.wz-steps .mk { font-weight: 800; }
+.wz-steps .st-ok .mk::before { content: "✓"; }
+.wz-steps .st-bad .mk::before { content: "!"; color: var(--lampada-funda); }
+.wz-steps .st-skip .mk::before { content: "–"; }
+.wz-steps .st-wait .mk::before { content: "…"; }
+.wz-steps button[aria-current="step"] { border-color: transparent; }
+.wz-steps button[aria-current="step"] .mk::before { color: var(--soalho); }
 .wz-steps button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .wz-steps button[aria-current="step"] { color: var(--soalho); text-decoration: none; }
 .wz-steps button[aria-current="step"]::before { content: ""; position: absolute; inset: 4px 0; z-index: -1; background: var(--marcador); transform: skewX(-9deg); }
@@ -726,6 +755,9 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
 .wz h2 { font-stretch: var(--estreito); font-weight: 800; font-size: 28px; line-height: 1.1; margin-bottom: 8px; }
 .wz-why { margin: 0 0 16px; color: var(--tinta-2); }
 .wz-why.bad { color: var(--lampada-funda); font-weight: 600; }
+.wz-bad { display: block; margin-top: 8px; }
+/* Definições: the restart steps stand beside the PIN, from the top. */
+.row:has(> #dPhoneNet .warn) { align-items: flex-start; }
 .wz-list { list-style: none; margin: 12px 0; padding: 0; display: grid; border-top: 1px solid var(--regra); }
 .wz-list li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--regra); }
 .wz-list .dot { margin-top: 2px; }
@@ -805,6 +837,9 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
 .cx-qr { display: flex; align-items: center; gap: 20px; margin-top: 16px; }
 .cx-qr img { flex: none; border: 1px solid var(--marcador); border-radius: var(--raio); background: var(--qr); }
 .cx-qr code { overflow-wrap: anywhere; }
+/* On a phone the address goes under the code, not broken in half beside it. */
+.cx-qr:has(> div) { flex-wrap: wrap; }
+.cx-qr > div { flex: 1 1 210px; }
 
 /* ---------- Aparência no ar: the preview stays in view while the club picks ---------- */
 .ap-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 40px; align-items: start; margin-top: 16px; }
@@ -859,17 +894,18 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
   .nav {
     position: sticky; top: 64px; z-index: 15; height: auto; flex-direction: row; overflow-x: auto;
     padding: 8px 48px 8px 16px; gap: 4px; background: var(--soalho); border-bottom: 1px solid var(--marcador);
-    /* the tabs fade out at the right edge, so they show they scroll */
-    -webkit-mask-image: linear-gradient(to right, var(--marcador) calc(100% - 48px), transparent);
-    mask-image: linear-gradient(to right, var(--marcador) calc(100% - 48px), transparent);
+  }
+  /* The tabs fade out at the right edge, so they show they scroll. Painted over them: a mask
+     would let the page show through the bar's own background. */
+  .nav::after {
+    content: ""; position: sticky; right: -48px; flex: 0 0 48px; margin: 0 -48px 0 -4px;
+    background: linear-gradient(to right, transparent, var(--soalho)); pointer-events: none;
   }
   .nav button { display: flex; width: auto; flex: none; min-height: 48px; padding: 0 16px; font-size: 19px; align-items: center; }
   .nav .num { display: none; }
   main { padding: 20px 16px 64px; }
   .card.help, .help [id] { scroll-margin-top: 144px; }
   .warn-bar { left: 0; }
-  /* The faded end of the tabs would show the page through, right above the bar. */
-  body:has(.warn-bar:not([hidden])) .nav { -webkit-mask-image: none; mask-image: none; }
   html:has(.warn-bar:not([hidden])) { scroll-padding-top: 192px; }
 }
 @media (max-width: 600px) {
@@ -903,6 +939,19 @@ a.chip.link:hover b { text-decoration: underline; text-decoration-thickness: 2px
   .scr small { display: none; }
   .scr:disabled small { display: block; }
   .opp, .club { grid-template-columns: minmax(0, 1fr); }
+  .opp .row-top > .field { flex: 1 1 100%; }
+  /* Eight colours in two even rows, the custom one under them. */
+  .swatches { display: grid; grid-template-columns: repeat(4, 44px); }
+  .colorbtn { grid-column: 1 / -1; justify-self: start; }
+  /* The intro is read once: later steps start higher. */
+  #tab-inicio:has(.wz-steps [aria-current]:not([data-wz="0"])) > .lead { display: none; }
+  /* Both buttons in one row, so the bar leaves the form in view. */
+  .savebar { flex-wrap: nowrap; gap: 8px; }
+  .savebar .btn { padding: 0 14px; font-size: 16px; }
+  #jogo .card { scroll-margin-top: 144px; }
+  /* The mark goes under the number, on a line kept for it. */
+  .wz-steps button { flex-direction: column; justify-content: center; align-items: center; gap: 2px; }
+  .wz-steps .mk { order: 1; height: 18px; font-size: 18px; line-height: 1; }
   .crest-tile { width: 96px; height: 96px; font-size: 26px; }
   .game-pick { grid-template-columns: minmax(0, 1fr) auto; }
   .game-pick .when { grid-column: 1 / -1; display: flex; gap: 8px; align-items: baseline; }

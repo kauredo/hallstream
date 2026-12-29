@@ -56,11 +56,19 @@ FIRST TIME (AT HOME)
      There is also a button in Settings.
 3. Install OBS (version 31 or newer) and DroidCam on the PC and on the
    tablet, and close OBS.
-4. In the Screens tab you will see "First-time setup is missing". Press
-   "Start". There are seven steps, one at a time: language, club,
+4. At the top of the panel you will see "First-time setup is missing".
+   Press "Start". There are seven steps, one at a time: language, club,
    scoring (the console or a phone), OBS ("Set up OBS"), YouTube,
    YouTube channel and a rehearsal. You can stop halfway, as the panel
    remembers where you were. It is also in Settings > First-time setup.
+   - At the Club step, a Portuguese basketball club types the "Club name
+     on the FPB" and saves: Hallstream creates the age groups and fetches
+     the players. It needs internet.
+   - Without the FPB, type the team's name in the Game tab and press
+     "Create".
+   - To keep score on a phone, press "Turn on phone access" at the
+     scoring step, close Hallstream from its icon and open it again. The
+     QR code is in the Scoring tab.
    - At the YouTube step, if only the "Connect to YouTube" button shows,
      just press it. If the step asks for the OAuth client ID and secret,
      bring them, made beforehand with the guide YouTube\CONNECT-YOUTUBE.txt

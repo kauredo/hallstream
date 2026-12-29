@@ -328,6 +328,20 @@
       renderLtPlayers(); updateLowerThird();
     });
   }
+  // Age groups made from the FPB: the Game tab picks one if it had none.
+  function groupsArrived() {
+    var none = !S.groups.length;
+    return Promise.all([loadGroups(), api('GET', '/api/settings').then(function (s) { S.settings = s; })]).then(function () {
+      drawClubHint();
+      if (S.draft && !S.draft.group_id && S.groups.length) {
+        S.draft.group_id = S.groups[0].id;
+        loadPlayers(S.draft.group_id).then(refreshSquadCard);
+      }
+      if (S.tab === 'plantel') renderPlantel();
+      if (S.tab === 'jogo' && none && S.groups.length) renderJogo();
+      refreshInicio();
+    });
+  }
   function loadStatus() {
     return api('GET', '/api/status').then(function (s) {
       S.status = s; renderChips(); renderStream(); updateCameraButtons();
@@ -337,8 +351,9 @@
         var cm = $('#clubMsg'); if (cm) cm.textContent = clubProgress(c);
         if (!S.clubTimer) S.clubTimer = setTimeout(function () { S.clubTimer = null; loadStatus(); }, 1500);
       } else if (was) {
-        loadGroups().then(function () { if (S.tab === 'plantel') renderPlantel(); });
+        groupsArrived();
       }
+      drawPhoneNet();
       var u = $('#dUrl'); if (u && s && s.overlay_url) u.value = s.overlay_url;
       if (S.tab === 'ajuda') renderAjudaDir();
       renderCheckAsk();
@@ -418,6 +433,7 @@
   /* ---------------- tabs ---------------- */
   function showTab(name) {
     if (TABS.indexOf(name) < 0) name = 'jogo';
+    if (name !== 'inicio' && wzLeave(name)) return;
     S.tab = name;
     TABS.forEach(function (tx) {
       $('#tab-' + tx).hidden = tx !== name;
@@ -450,7 +466,12 @@
     var root = $('#jogo'), d = S.draft;
     if (!d) { root.innerHTML = '<p class="hint">' + t('painel.a_carregar') + '</p>'; return; }
     if (!S.groups.length) {
-      root.innerHTML = '<div class="card"><p>' + t('painel.jogo.sem_escaloes') + '</p></div>';
+      // A redraw keeps what is being typed.
+      var typed = $('#jNewGroupName'), name = typed ? typed.value : '';
+      root.innerHTML = '<div class="card"><h2>' + t('painel.jogo.sem_escaloes') + '</h2>' +
+        '<p>' + t('painel.jogo.sem_escaloes_dica') + '</p>' +
+        '<form class="row" id="jNewGroup"><label class="field grow"><span>' + t('painel.jogo.escalao') + '</span><input id="jNewGroupName" maxlength="60" autocomplete="off" placeholder="' + t('painel.plantel.novo_escalao_ex') + '" value="' + esc(name) + '"></label>' +
+        '<button class="btn primary" type="submit">' + t('painel.atalho.criar') + '</button><span class="msg" role="status"></span></form></div>';
       return;
     }
     var g = groupById(d.group_id);
@@ -458,8 +479,10 @@
       return '<option value="' + esc(x.id) + '"' + (x.id === d.group_id ? ' selected' : '') + '>' + esc(groupLabel(x)) + '</option>';
     }).join('');
     var a = d.away;
+    var made = S.made && S.made.id === d.group_id ? S.made : null;
     var color = a.color || '#5C6170';
     var ratio = contrastWithWhite(color);
+    var custom = !SWATCHES.some(function (c) { return c.toLowerCase() === color.toLowerCase(); });
 
     var html = '';
     if (S.gameNewer) html += '<div class="ask"><p class="txt"><b>' + t('painel.jogo.mudado') + '</b><span class="hint">' + t('painel.jogo.mudado_dica') + '</span></p>' +
@@ -476,6 +499,7 @@
     if (g) html += fixturesCard(g);
 
     html += '<div class="card"><h2>' + t('painel.jogo.adversario') + (d.fpb_game_id ? ' <span class="badge">FPB</span>' : '') + '</h2>' +
+      (made ? '<p class="msg ok" id="jMade" role="status">' + t('painel.jogo.escalao_criado', { nome: esc(made.name) }) + '</p>' : '') +
       '<div class="opp">' +
       '<div><div class="crest-tile" id="jCrest" style="--opp:' + esc(color) + '">' +
         (a.crest_url ? '<img src="' + esc(a.crest_url) + '" alt="' + t('painel.jogo.emblema_alt') + '">' : esc(a.short || initials(a.name))) + '</div>' +
@@ -485,14 +509,15 @@
         '<span class="msg"></span></div></div>' +
       '<div class="stack">' +
         '<div class="row row-top">' +
-          '<label class="field grow"><span>' + t('painel.jogo.nome') + '</span><input id="jName" maxlength="20" value="' + esc(a.name) + '" autocomplete="off"><div class="counter" id="jNameC">' + a.name.length + '/20</div></label>' +
+          '<label class="field grow"><span>' + t('painel.jogo.nome') + '</span><input id="jName"' + (made ? ' aria-describedby="jMade"' : '') + ' maxlength="20" value="' + esc(a.name) + '" autocomplete="off"><div class="counter" id="jNameC">' + a.name.length + '/20</div></label>' +
           '<label class="field" style="width:120px"><span>' + t('painel.jogo.sigla') + '</span><input id="jShort" maxlength="4" value="' + esc(a.short) + '" autocomplete="off"></label>' +
         '</div>' +
         '<div><span class="label">' + t('painel.jogo.cor') + '</span><div class="swatches">' +
           SWATCHES.map(function (c) {
             return '<button type="button" class="swatch" data-color="' + c + '" style="background:' + c + '" aria-label="' + t('painel.jogo.cor_n', { cor: c }) + '" aria-pressed="' + (c.toLowerCase() === color.toLowerCase()) + '"></button>';
           }).join('') +
-          '<input type="color" id="jColor" value="' + esc(/^#[0-9a-f]{6}$/i.test(color) ? color : '#5C6170') + '" aria-label="' + t('painel.jogo.outra_cor') + '">' +
+          '<label class="btn small filebtn colorbtn">' + (custom ? '<i style="background:' + esc(color) + '"></i>' : '') + t('painel.jogo.outra_cor') +
+            '<input type="color" id="jColor" value="' + esc(/^#[0-9a-f]{6}$/i.test(color) ? color : '#5C6170') + '"></label>' +
         '</div>' +
         (ratio !== null && ratio < 4.5 ? '<p class="warn" style="margin-top:8px">' + t('painel.jogo.cor_clara') + '</p>' : '') +
         (!a.color && d.fpb_game_id ? '<p class="hint" style="margin-top:6px">' + t('painel.jogo.cor_do_emblema') + '</p>' : '') +
@@ -509,14 +534,15 @@
     html += '<div class="card" id="jSquadCard">' + renderSquad() + '</div>';
 
     html += '<div class="savebar"><button class="btn primary" data-act="save-game">' + t('painel.jogo.guardar') + '</button><span class="msg"></span>' +
-      '<span style="flex:1"></span><button class="btn danger" data-act="new-game">' + t('painel.jogo.novo') + '</button></div>';
+      '<span style="flex:1"></span>' + (made ? '' : '<button class="btn danger" data-act="new-game">' + t('painel.jogo.novo') + '</button>') + '</div>';
     root.innerHTML = html;
   }
 
   // Calendário: the escalão's games typed or imported by the club (any club, with or without the FPB).
   // A game picked here fills the game of the day, as one picked from the FPB does.
   // With a calendar link, its games join the list (cal: true), read-only.
-  function loadFixtures(gid) {
+  // first: the card's own first load, drawn alone so the rest of the tab keeps its focus.
+  function loadFixtures(gid, first) {
     var g = groupById(gid), enc = encodeURIComponent(gid);
     S.calErr = S.calErr || {};
     var cal = g && g.calendar_url ? api('GET', '/api/groups/' + enc + '/calendar').then(function (l) { S.calErr[gid] = ''; return l || []; },
@@ -526,14 +552,17 @@
       list.sort(function (a, b) { return new Date(a.start) - new Date(b.start); });
       S.fixtures = S.fixtures || {};
       S.fixtures[gid] = list;
-      if (S.tab === 'jogo') renderJogo();
+      var card = $('#jFixtures');
+      if (S.tab !== 'jogo') return;
+      if (!first) renderJogo();
+      else if (card && S.draft.group_id === gid) card.outerHTML = fixturesCard(groupById(gid));
     }, function (err) { S.fixtures = S.fixtures || {}; S.fixtures[gid] = []; showError(err); });
   }
   function fixturesCard(g) {
     S.fixtures = S.fixtures || {};
     var all = S.fixtures[g.id];
     var html = '<div class="card" id="jFixtures"><h2>' + t('painel.calendario.titulo') + '</h2>';
-    if (!all) { loadFixtures(g.id); return html + '<p class="hint">' + t('painel.a_carregar') + '</p></div>'; }
+    if (!all) { loadFixtures(g.id, true); return html + '<p class="hint">' + t('painel.a_carregar') + '</p></div>'; }
     var soon = Date.now() - 3 * 3600e3;
     var next = all.filter(function (f) { return new Date(f.start).getTime() >= soon; });
     if (!next.length) html += '<p class="hint">' + (fpbForGroup(g) && g.fpb_team_id ? t('painel.calendario.vazio_fpb') : t('painel.calendario.vazio')) + '</p>';
@@ -727,6 +756,24 @@
   }
 
   function gameEvents() {
+    $('#jogo').addEventListener('submit', function (e) {
+      if (e.target.id !== 'jNewGroup') return;
+      e.preventDefault();
+      var input = $('#jNewGroupName'), btn = e.target.querySelector('[type="submit"]');
+      busy(btn, function () {
+        return api('POST', '/api/groups', { name: input.value.trim() }).then(function (g) {
+          return loadGroups().then(function () {
+            S.draft.group_id = g.id;
+            S.made = g;
+            // Focus once the calendar is in: it would push the opponent off the screen afterwards.
+            return loadFixtures(g.id).then(function () {
+              var opp = $('#jName'); if (opp) { opp.closest('.card').scrollIntoView(); opp.focus({ preventScroll: true }); }
+              loadPlayers(g.id).then(refreshSquadCard);
+            });
+          });
+        });
+      });
+    });
     var root = $('#jogo');
     root.addEventListener('change', function (e) {
       var tx = e.target, d = S.draft;
@@ -839,6 +886,7 @@
     };
     return api('PUT', '/api/game', body).then(function (r) {
       setGame(r || body);
+      S.made = null;
       if (S.tab === 'jogo') {
         var msgText = t('painel.guardado');
         renderJogo();
@@ -1371,6 +1419,7 @@
     var warns = warnings(), dropped = !live && !!S.dropped;
     var lost = !live && !dropped && !!S.lost;
     renderWarnings(warns);
+    renderSetupAsk();
     air.hidden = !live && !((dropped || lost) && obsOn());
     // Ringed for anything but a stream that is getting through.
     air.classList.toggle('stopped', dropped || lost || !!(live && st.reconnecting));
@@ -1638,6 +1687,8 @@
         }, function (err) { msg.className = 'msg err'; msg.textContent = err.message; renderCaixaInput(); });
       });
       $('#cxInput').addEventListener('click', function (e) {
+        var on = e.target.closest('[data-act="phone-on"]');
+        if (on) { phoneOn(on); return; }
         var b = e.target.closest('[data-act="cx-serial-find"]'); if (!b) return;
         busy(b, function () { return loadSerial(true); }, t('painel.cabo.procurado'));
       });
@@ -1653,7 +1704,6 @@
   function renderCaixaInput() {
     var el = $('#cxInput'); if (!el || !S.settings) return;
     var s = S.settings, input = s.input === 'manual' || s.input === 'serial' ? s.input : 'console';
-    var lan = S.status && S.status.lan_url ? S.status.lan_url.replace(/\/painel$/, '/marcar') : '';
     var opt = function (v, label, hint) {
       return '<label' + (v === 'serial' && input === 'serial' ? ' class="open"' : '') + '><input type="radio" name="cxIn" value="' + v + '"' + (input === v ? ' checked' : '') + '><span><b>' + label + '</b><small>' + hint + '</small></span></label>';
     };
@@ -1664,12 +1714,62 @@
         (input === 'serial' ? serialHtml() : '') +
         opt('manual', t('painel.marcar.telemovel'), t('painel.marcar.telemovel_dica')) +
       '</div><span class="msg" id="cxInMsg" role="status"></span>';
-    if (input === 'manual') html += lan
-      ? '<div class="cx-qr"><img src="/marcar/qr.svg" width="148" height="148" alt="' + t('painel.marcar.qr_alt') + '">' +
-        '<p>' + t('painel.marcar.abra', { url: '<code>' + esc(lan) + '</code>' }) + '</p></div>'
-      : '<p class="hint">' + t('painel.marcar.sem_telemovel') + '</p>';
+    if (input === 'manual') html += '<div id="cxPhone">' + phoneHtmlScore() + '</div>';
     el.innerHTML = html;
+    drawPhoneNet();
     renderSerialState();
+  }
+
+  // The restart, one thing to do per line.
+  function restartSteps() {
+    return '<span style="display:block;font-weight:700">' + t('painel.reinicio.falta') + '</span><ol class="steps">' +
+      '<li>' + t('painel.reinicio.icone') + '</li><li>' + t('painel.reinicio.sair') + '</li><li>' + t('painel.reinicio.abrir') + '</li></ol>';
+  }
+  // What a phone at the table needs next: access turned on, a restart, then the address.
+  function phoneHtmlScore() {
+    var s = S.settings, st = S.status;
+    var pin = s.pin ? '<p style="margin-top:8px">' + t('painel.marcar.pin', { pin: '<b>' + esc(s.pin) + '</b>' }) + '</p>' : '';
+    if (!s.phone_access) {
+      var hint = '<p class="hint" style="margin-top:12px">' + t('painel.marcar.sem_telemovel') + '</p>';
+      return S.setup && S.setup.pc === false ? hint : hint +
+          '<div class="row" style="margin-top:8px;align-items:center"><button class="btn" type="button" data-act="phone-on">' + t('painel.marcar.ligar_telemovel') + '</button><span class="msg" role="status"></span></div>';
+    }
+    if (!st) return '<p class="hint">' + t('painel.a_carregar') + '</p>';
+    if (st.lan_restart) return '<div class="warn" style="margin-top:12px">' + restartSteps() + t('painel.marcar.reinicie') + pin + '</div>';
+    if (!st.lan_url) return '<p class="hint">' + t('painel.marcar.sem_rede') + '</p>';
+    var url = st.lan_url.replace(/\/painel$/, '/marcar');
+    return '<div class="cx-qr"><img src="/marcar/qr.svg" width="148" height="148" alt="' + t('painel.marcar.qr_alt') + '">' +
+      '<div><p>' + t('painel.marcar.abra', { url: '<code>' + esc(url) + '</code>' }) + '</p>' + pin + '</div></div>';
+  }
+  // The same in Definições, for the panel's own address.
+  function phoneNetHtml() {
+    var st = S.status;
+    if (!st || !(S.settings && S.settings.phone_access)) return '';
+    if (st.lan_restart) return '<span class="warn" style="display:block">' + t('painel.marcar.guardado') + ' ' + restartSteps() + t('painel.definicoes.reinicie') + '</span>';
+    return st.lan_url ? t('painel.definicoes.telemovel_abra', { url: '<code>' + esc(st.lan_url) + '</code>' }) : t('painel.marcar.sem_rede');
+  }
+  // Only on a change, so a button keeps the focus and a message stays.
+  function drawPhoneNet() {
+    // The restart sentence says it better than the standing note.
+    var later = $('#dPhoneLater'); if (later) later.hidden = !!(S.status && S.status.lan_restart);
+    [['#cxPhone', phoneHtmlScore], ['#wzPhoneNet', phoneHtmlScore], ['#dPhoneNet', phoneNetHtml]].forEach(function (x) {
+      var el = $(x[0]); if (!el || !S.settings) return;
+      var html = x[1]();
+      if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+    });
+  }
+  // The panel opens to the hall's network at the next start, behind a PIN made here if there is none.
+  function phoneOn(btn) {
+    var pin = S.settings.pin;
+    if (!/^\d{4}$/.test(pin)) pin = ('000' + crypto.getRandomValues(new Uint32Array(1))[0] % 10000).slice(-4);
+    var msg = btn.parentElement.querySelector('.msg');
+    btn.disabled = true; msg.className = 'msg'; msg.textContent = t('painel.a_guardar');
+    api('PUT', '/api/settings', Object.assign({}, S.settings, { phone_access: true, pin: pin })).then(function (s) {
+      S.settings = s;
+      return loadStatus();
+    }).then(null, function (err) {
+      msg.className = 'msg err'; msg.textContent = err.message; btn.disabled = false;
+    });
   }
 
   // The cable console: its type, its port and what the program reads from it.
@@ -2054,7 +2154,8 @@
         b.disabled = true; cm.className = 'msg'; cm.textContent = clubProgress(null);
         setTimeout(loadStatus, 500);
         api('POST', '/api/club/setup').then(function (r) {
-          return loadGroups().then(function () {
+          S.clubErr = '';
+          return groupsArrived().then(function () {
             S.plantelGid = null; renderPlantel();
             var nj = plural(r.imported_players, t('painel.clube.jogadores.um', { n: r.imported_players }), t('painel.clube.jogadores.outros', { n: r.imported_players }));
             confirmBox(t('painel.plantel.equipas_clube'), '<p>' + (r.created
@@ -2506,9 +2607,9 @@
     html += '<div class="card"><h2>' + t('painel.definicoes.telemovel') + '</h2>' +
       '<p class="hint">' + t('painel.definicoes.telemovel_dica') + '</p>' +
       '<label class="switch"><input type="checkbox" id="dPhone"' + (s.phone_access ? ' checked' : '') + '><i></i>' + t('painel.definicoes.permitir_telemovel') + '</label>' +
-      '<p class="hint">' + t('painel.definicoes.telemovel_depois') + '</p>' +
+      '<p class="hint" id="dPhoneLater"' + (S.status && S.status.lan_restart ? ' hidden' : '') + '>' + t('painel.definicoes.telemovel_depois') + '</p>' +
       '<div class="row" style="margin-top:8px"><label class="field" style="width:160px"><span>' + t('painel.definicoes.pin') + '</span><input id="dPin" inputmode="numeric" maxlength="4" value="' + esc(s.pin || '') + '" autocomplete="off"></label>' +
-      (S.status && S.status.lan_url && s.phone_access ? '<p class="grow">' + t('painel.definicoes.telemovel_abra', { url: '<code>' + esc(S.status.lan_url) + '</code>' }) + '</p>' : '') + '</div></div>';
+      '<div class="grow" id="dPhoneNet" role="status">' + phoneNetHtml() + '</div></div></div>';
 
     html += clubCard(s);
 
@@ -3302,10 +3403,10 @@
   function setupSaid(f) { S.setup = f; renderSetupAsk(); refreshInicio(); }
   function wzTicked(id) { return !!(S.setup && S.setup.steps && S.setup.steps[id] === 'done'); }
 
-  // The banner on top of Ecrãs, on the PC, until the setup is done or put off.
+  // The banner above every tab, on the PC, until the setup is done or put off.
   function renderSetupAsk() {
     var f = S.setup;
-    $('#setupAsk').hidden = !(f && f.pc && !f.done && !f.later);
+    $('#setupAsk').hidden = !(f && f.pc && !f.done && !f.later) || S.tab === 'inicio' || !!(S.stream && S.stream.active);
   }
 
   // A tick ("Já fiz") or what the channel check found: yes, no, blocked or "".
@@ -3326,14 +3427,18 @@
       return wzTicked('idioma') ? { s: 'ok', why: t('painel.wz.idioma_ok', { lingua: lang }) } : { s: 'todo', why: t('painel.wz.idioma_falta') };
     }
     if (id === 'clube') {
-      if (st.club_setup && st.club_setup.running) return { s: 'wait', why: clubProgress(st.club_setup) };
+      if (clubBusy()) return { s: 'wait', why: clubProgress(st.club_setup) };
+      if (S.clubErr) return { s: 'bad', why: S.clubErr };
       if (fpbOffered() && set.club_setup === 'pending') return { s: 'bad', why: t('painel.wz.clube_fpb_pendente') };
       if (!wzTicked('clube')) return { s: 'todo', why: t('painel.wz.clube_falta') };
+      // A name the FPB never answered for, typed offline beside teams made by hand or none.
+      if (fpbOffered() && set.club_search && !set.club_setup && !fpbLinked()) return { s: 'bad', why: t('painel.wz.clube_fpb_pendente') };
       return { s: 'ok', why: t('painel.wz.clube_ok_nome', { clube: (set.club && set.club.name) || '' }) };
     }
     if (id === 'entrada') {
       if (!wzTicked('entrada')) return { s: 'todo', why: t('painel.wz.entrada_falta') };
-      if (set.input === 'manual') return { s: 'ok', why: t('painel.wz.entrada_mao_ok') };
+      // Ticked is not ready while no phone can reach the panel.
+      if (set.input === 'manual') return !set.phone_access || !st.lan_url ? { s: 'todo', why: t('painel.wz.entrada_sem_acesso') } : { s: 'ok', why: t('painel.wz.entrada_mao_ok') };
       if (set.input === 'serial') return (set.serial || {}).port ? { s: 'ok', why: t('painel.wz.cabo_ok', { porta: set.serial.port }) } : { s: 'todo', why: t('painel.wz.cabo_falta') };
       var box = realBox();
       if (boxSilent()) return { s: 'bad', why: t('painel.aviso.caixa_muda') };
@@ -3369,10 +3474,33 @@
     var n = ENSAIO.filter(function (e) { return wzTicked(e[0]); }).length;
     return n === ENSAIO.length ? { s: 'ok', why: t('painel.wz.ensaio_feito') } : { s: 'todo', why: t('painel.wz.ensaio_faltam', { n: ENSAIO.length - n, total: ENSAIO.length }) };
   }
+  function fpbLinked() { return S.groups.some(function (g) { return g.fpb_team_id; }); }
+  function clubBusy() { var c = S.status && S.status.club_setup; return !!(S.clubFetching || c && c.running); }
+  // Teams typed by hand are no sign that the FPB was asked.
+  function clubFetched() {
+    var done = S.settings.club_setup;
+    return S.groups.length > 0 && done !== 'pending' && (!!done || fpbLinked());
+  }
+  function clubHint() {
+    return (clubFetched() ? plural(S.groups.length, t('painel.wz.escaloes_no_plantel.um', { n: S.groups.length }), t('painel.wz.escaloes_no_plantel.outros', { n: S.groups.length })) :
+      t('painel.wz.escaloes_sozinho')) + ' <a href="#plantel" data-goto="plantel">' + t('painel.ajuda.problemas.abrir_plantel') + '</a>';
+  }
+  // Drawn in place, so what is being typed on the step stays.
+  function drawClubHint() {
+    var list = $('#wzBody #wClubSearch') && $('#wzBody .wz-list');
+    if (!list) return;
+    list.querySelector('.dot').className = 'dot ' + (clubFetched() ? 'on' : 'wait');
+    list.querySelector('p.hint').innerHTML = clubHint();
+  }
   function wzOpen(i) { var s = wzStatus(WZ[i].id).s; return s !== 'ok' && s !== 'skip'; }
 
   // Opens on the first step not done yet, or on the done card.
   function firstStep() {
+    // Where the volunteer was going when a new language reloaded the page.
+    try {
+      var kept = sessionStorage.getItem('painel.step');
+      if (kept !== null) { sessionStorage.removeItem('painel.step'); return +kept; }
+    } catch (e) {}
     if (S.setup.done) return 'fim';
     for (var i = 0; i < WZ.length; i++) if (wzOpen(i)) return i;
     return WZ.length - 1;
@@ -3383,7 +3511,8 @@
     // Fresh settings: the box, the club import and OBS change them meanwhile.
     Promise.all([api('GET', '/api/settings').then(function (s) { S.settings = s; }), loadSetup(), loadYt()]).then(function () {
       if (S.setupStep == null && S.setup) S.setupStep = firstStep();
-      renderInicio();
+      // Not over something already chosen while this was on its way.
+      if ($('#wzBody') && wzDirty()) refreshInicio(); else renderInicio();
       if (S.setup && S.setup.pc && S.yt && S.yt.connected && !S.chk && !S.chkBusy) checkChannel();
     }, function () {});
   }
@@ -3404,9 +3533,9 @@
     var el = $('#wzSteps'); if (!el || S.tab !== 'inicio') return;
     var cur = S.setupStep;
     var steps = WZ.map(function (w, i) {
-      var tx = WZ_TAG[wzStatus(w.id).s];
-      return '<li><button type="button" data-wz="' + i + '"' + (i === cur ? ' aria-current="step"' : '') + '>' +
-        '<span class="dot ' + tx[0] + '" aria-hidden="true"></span><span class="n">' + (i + 1) + '</span><span class="t">' + esc(w.title) + '</span>' +
+      var s = wzStatus(w.id).s, tx = WZ_TAG[s];
+      return '<li><button type="button" class="st-' + s + '" data-wz="' + i + '"' + (i === cur ? ' aria-current="step"' : '') + '>' +
+        '<span class="mk" aria-hidden="true"></span><span class="n">' + (i + 1) + '</span><span class="t">' + esc(w.title) + '</span>' +
         '<span class="sr">' + esc(tx[1]) + '</span></button></li>';
     }).join('');
     if (force || el.dataset.h !== steps) { el.dataset.h = steps; el.innerHTML = steps; }
@@ -3421,14 +3550,51 @@
         '<h2>' + esc(w.title) + '</h2><p class="wz-why' + (st.s === 'bad' ? ' bad' : '') + '">' + esc(st.why) + '</p>';
       n = (cur > 0 ? '<button class="btn" type="button" data-wz="' + (cur - 1) + '">' + t('painel.anterior') + '</button>' : '') + '<span class="grow"></span>' +
         (w.id === 'youtube' && S.setup.pc && !y.connected && streamDest().service !== 'rtmp' && st.s !== 'skip' ? '<button class="btn quiet" type="button" data-wz-act="yt-skip">' + t('painel.wz.saltar') + '</button>' : '') +
-        (cur < WZ.length - 1 ? '<button class="btn primary" type="button" data-wz="' + (cur + 1) + '">' + t('painel.seguinte') + '</button>' :
+        (cur < WZ.length - 1 ? '<button class="btn primary" type="button" data-wz="' + (cur + 1) + '">' + nextLabel() + '</button>' :
           S.setup.pc ? '<button class="btn primary" type="button" data-wz-act="done">' + t('painel.wz.concluida') + '</button>' : '') +
         '<span class="msg" id="wzNavMsg" role="status"></span>';
     }
     if (force || head.dataset.h !== h) { head.dataset.h = h; head.innerHTML = h; }
+    var clubSave = $('#wzBody [data-wz-act="club"]'), clubName = $('#wClubSearch');
+    if (clubSave && clubName) {
+      clubSave.disabled = clubName.disabled = clubBusy();
+      clubSave.parentElement.hidden = !clubBusy() && !canRetryFetch();
+    }
     var yc = !!(S.yt && S.yt.connected);
     $all('#wzBody .wz-how').forEach(function (x) { x.hidden = yc; });
     if (force || nav.dataset.h !== n) { nav.dataset.h = n; nav.innerHTML = n; }
+  }
+
+  // Changed on screen and not saved yet: every draw starts from the saved values.
+  function wzDirty() {
+    return $all('#wLang, #wHome, #wHomeShort, #wPrimary, #wSecondary, #wSport, #wCountry, #wClubSearch, #wzBody input[name="wInput"]').some(function (el) {
+      if (el.tagName === 'SELECT') return !(el.options[el.selectedIndex] || {}).defaultSelected;
+      return el.type === 'radio' ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
+    });
+  }
+  // A name just typed or changed, or one the FPB never answered for.
+  function willFetch(name, state) {
+    return !!name && fpbOffered() && !clubBusy() && (name !== (S.settings.club_search || '') || state === 'pending' || !fpbLinked());
+  }
+  // Saving keeps the step open when something is left to see on it: an import, or phone access to turn on.
+  function wzStays(act) {
+    if (act === 'club') return !!$('#wClubSearch') && willFetch($('#wClubSearch').value.trim(), S.settings.club_setup);
+    var pick = $('#wzBody input[name="wInput"]:checked');
+    return act === 'input' && !!pick && pick.value === 'manual' && !(S.settings.phone_access && S.status && S.status.lan_url);
+  }
+  var WZ_ACT = { idioma: 'lang', clube: 'club', entrada: 'input' };
+  // Seguinte has something to save: a step never saved, or one changed since.
+  function wzToSave() {
+    var w = WZ[S.setupStep];
+    return !!(w && WZ_ACT[w.id] && S.setup.pc && (!wzTicked(w.id) || wzDirty()));
+  }
+  function nextLabel() {
+    if (!wzToSave()) return t('painel.seguinte');
+    return wzStays(WZ_ACT[WZ[S.setupStep].id]) ? t('painel.guardar') : t('painel.wz.guardar_seguir');
+  }
+  // The club is saved and the FPB never answered for its name.
+  function canRetryFetch() {
+    return !wzDirty() && wzTicked('clube') && fpbOffered() && !!S.settings.club_search && (S.settings.club_setup === 'pending' || !fpbLinked());
   }
 
   function wzTick(id, label) {
@@ -3450,14 +3616,10 @@
       return;
     }
     var id = WZ[cur].id, set = S.settings, off = pc ? '' : ' disabled';
-    var save = function (act, label) {
-      return pc ? '<div class="row" style="margin-top:12px;align-items:center"><button class="btn primary" type="button" data-wz-act="' + act + '">' + label + '</button>' +
-        '<span class="msg" id="wzSaveMsg" role="status"></span></div>' : '';
-    };
     if (id === 'idioma') {
       var langs = (S.status && S.status.langs) || [{ code: set.lang || 'pt', name: t('data.nome') }];
       html = '<p>' + t('painel.wz.idioma_texto') + '</p><select id="wLang" style="max-width:420px" aria-label="' + t('painel.wz.idioma') + '"' + off + '>' + langOptions(langs) + '</select>' +
-        save('lang', t('painel.wz.idioma_usar'));
+        '';
     } else if (id === 'clube') {
       var c = set.club || {};
       var colour = function (cid, label, v) {
@@ -3476,13 +3638,14 @@
           return '<option value="' + esc(x[0]) + '"' + (x[0] === (c.country || 'PT') ? ' selected' : '') + '>' + esc(x[1]) + '</option>';
         }).join('') + '</select></label></div>';
       if (fpbOffered()) {
-        var club = (set.club_setup && set.club_setup !== 'pending') || S.groups.length;
-        html += '<ul class="wz-list">' + wzItem(club ? 'on' : 'wait', t('painel.wz.escaloes_fpb'), '<p class="hint">' + (club ? plural(S.groups.length, t('painel.wz.escaloes_no_plantel.um', { n: S.groups.length }), t('painel.wz.escaloes_no_plantel.outros', { n: S.groups.length })) :
-          t('painel.wz.escaloes_sozinho')) + ' <a href="#plantel" data-goto="plantel">' + t('painel.ajuda.problemas.abrir_plantel') + '</a></p>') + '</ul>';
+        html += '<ul class="wz-list">' + wzItem(clubFetched() ? 'on' : 'wait', t('painel.wz.escaloes_fpb'),
+          '<label class="field" style="margin:8px 0 4px"><span>' + t('painel.clube.nome_fpb') + '</span><input id="wClubSearch" maxlength="80" autocomplete="off" value="' + esc(set.club_search || '') + '" placeholder="' + t('painel.clube.nome_fpb_ex') + '"' + off + '></label>' +
+          '<p class="hint">' + clubHint() + '</p>') + '</ul>';
       } else {
         html += '<p class="hint">' + t('painel.wz.plantel_csv') + ' <a href="#plantel" data-goto="plantel">' + t('painel.ajuda.problemas.abrir_plantel') + '</a></p>';
       }
-      html += save('club', t('painel.wz.clube_guardar'));
+      if (pc) html += '<div class="row" style="margin-top:12px;align-items:center" hidden><button class="btn" type="button" data-wz-act="club">' + t('painel.wz.clube_guardar') + '</button>' +
+        '<span class="msg" id="wzSaveMsg" role="status"></span></div>';
     } else if (id === 'entrada') {
       var manual = set.input === 'manual', cable = set.input === 'serial', box = realBox();
       var opt = function (v, title, hint, on) {
@@ -3491,14 +3654,15 @@
       html = '<p>' + t('painel.wz.entrada_texto') + '</p><div class="cx-in">' +
         opt('console', t('painel.marcar.consola'), t('painel.marcar.consola_dica'), !manual && !cable) +
         opt('serial', t('painel.marcar.cabo'), t('painel.marcar.cabo_dica'), cable) +
-        opt('manual', t('painel.marcar.telemovel'), t('painel.marcar.telemovel_dica'), manual) + '</div>' +
-        save('input', t('painel.wz.entrada_usar'));
+        opt('manual', t('painel.marcar.telemovel'), t('painel.marcar.telemovel_dica'), manual) + '</div>';
       if (wzTicked('entrada') && cable) {
         html += '<ul class="wz-list">' + wzItem(box.connected ? 'on' : 'wait', t('painel.marcar.cabo'), '<p class="hint">' +
           ((set.serial || {}).port ? t('painel.wz.cabo_ok', { porta: esc(set.serial.port) }) : t('painel.wz.cabo_falta')) + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>') + '</ul>';
       } else if (wzTicked('entrada')) {
         html += manual
-          ? '<p class="hint">' + t('painel.wz.entrada_qr') + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>'
+          ? (set.phone_access && S.status && S.status.lan_url
+            ? '<p class="hint">' + t('painel.wz.entrada_qr') + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>'
+            : '<div id="wzPhoneNet">' + phoneHtmlScore() + '</div>')
           : '<ul class="wz-list">' + wzItem(boxSilent() ? 'off' : set.box_address || box.connected ? 'on' : 'wait', t('painel.wz.caixa'), '<p class="hint">' + (boxSilent() ? t('painel.aviso.caixa_muda_dica') : box.connected ? t('painel.wz.caixa_agora') : set.box_address ? t('painel.wz.caixa_ja') :
             t('painel.wz.caixa_ligue')) + ' <a href="#caixa" data-goto="caixa">' + t('painel.ajuda.problemas.abrir_caixa') + '</a></p>') + '</ul><p class="hint">' + t('painel.wz.caixa_depois') + '</p>';
       }
@@ -3602,9 +3766,33 @@
     }).then(function () { var b = $('[data-wz-act="' + act + '"]'); if (b) b.disabled = false; });
   }
 
-  // Saves what the Idioma, Clube and Marcação steps ask, ticks the step and moves on.
-  function wzSave(btn, act) {
-    var msg = $('#wzSaveMsg'), set = S.settings, next = {};
+  // Anterior, a step mark or a tab save what was chosen, like Seguinte. True when it took over.
+  function wzLeave(to) {
+    if (S.tab !== 'inicio' || !S.setup || !S.setup.pc || !wzDirty()) return false;
+    wzSave(null, WZ_ACT[WZ[S.setupStep].id], to);
+    return true;
+  }
+  // Why the step could not be saved, beside the empty field when there is one.
+  function wzSay(text) {
+    $all('#wzBody .wz-bad').forEach(function (x) { x.remove(); });
+    var bad = $all('#wHome, #wHomeShort').filter(function (x) { return !x.value.trim(); })[0];
+    var m = $('#wzNavMsg');
+    if (bad) {
+      bad.setAttribute('aria-invalid', 'true');
+      bad.insertAdjacentHTML('afterend', '<span class="msg err wz-bad" role="alert">' + esc(text) + '</span>');
+      bad.focus();
+      bad.scrollIntoView({ block: 'center' });
+    } else if (m) {
+      m.className = 'msg err'; m.textContent = text;
+      m.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  // Saves what the Idioma, Clube and Marcação steps ask and ticks the step. Then goes to `to`
+  // (a step or a tab); without it, to the next step unless something is still to see here.
+  function wzSave(btn, act, to) {
+    if (S.wzSaving) return;
+    var msg = $('#wzNavMsg'), set = S.settings, next = {};
     if (act === 'lang') next.lang = $('#wLang').value;
     if (act === 'club') {
       next.club = Object.assign({}, set.club, {
@@ -3612,31 +3800,78 @@
         primary: $('#wPrimary').value.toUpperCase(), secondary: $('#wSecondary').value.toUpperCase(),
         sport: $('#wSport').value, country: $('#wCountry').value
       });
+      if ($('#wClubSearch')) next.club_search = $('#wClubSearch').value.trim();
     }
     if (act === 'input') {
       var pick = $('#wzBody input[name="wInput"]:checked');
       next.input = pick ? pick.value : 'console';
     }
-    var id = { lang: 'idioma', club: 'clube', input: 'entrada' }[act];
-    btn.disabled = true; msg.className = 'msg'; msg.textContent = '';
+    var id = WZ[S.setupStep].id, stays = wzStays(act);
+    S.wzSaving = true;
+    if (btn) btn.disabled = true;
+    msg.className = 'msg'; msg.textContent = '';
     api('PUT', '/api/settings', Object.assign({}, set, next)).then(function (saved) {
       var reload = act === 'lang' && saved.lang !== (set.lang || 'pt');
       S.settings = saved;
+      S.settings = set;
+      var fetch = act === 'club' && willFetch(next.club_search, saved.club_setup);
+      S.settings = saved;
+      if (act === 'club') S.clubErr = '';
       return api('PUT', '/api/setup/steps/' + id, { state: 'done' }).then(function (f) {
+        var dest = to !== undefined ? to : stays || fetch ? S.setupStep : S.setupStep + 1;
         // Every page reads its words once, so a new language means a reload.
-        if (reload) { location.reload(); return; }
+        if (reload) {
+          if (typeof dest === 'number') { try { sessionStorage.setItem('painel.step', dest); } catch (e) {} }
+          history.replaceState(null, '', '#' + (typeof dest === 'number' ? 'inicio' : dest));
+          location.reload();
+          return;
+        }
+        S.wzSaving = false;
         setupSaid(f);
-        wzGo(act === 'input' ? S.setupStep : S.setupStep + 1);
+        // An import keeps the step open, where its progress and its errors show.
+        if (fetch) fetchClub();
+        if (typeof dest === 'number') { wzGo(dest); return; }
+        $('#wzBody').innerHTML = ''; // saved, so nothing is left to hold the volunteer here
+        showTab(dest);
       });
     }).then(null, function (err) {
-      var m = $('#wzSaveMsg'); if (m) { m.className = 'msg err'; m.textContent = err.message; }
-      btn.disabled = false;
+      S.wzSaving = false;
+      if (btn) btn.disabled = false;
+      // The address bar had already moved to the tab that was asked for.
+      if (typeof to === 'string') history.replaceState(null, '', '#inicio');
+      wzSay(err.message);
+    });
+  }
+
+  // The wizard's FPB import: never waited for, so Seguinte stays free.
+  function fetchClub() {
+    S.clubFetching = true;
+    setTimeout(loadStatus, 500);
+    api('POST', '/api/club/setup').then(function (r) {
+      return groupsArrived().then(function () {
+        S.clubErr = !r.created && !fpbLinked() ? t('painel.wz.fpb_sem_equipas') : (r.errors || [])[0] || '';
+      });
+    }).then(null, function (err) { S.clubErr = t('painel.wz.clube_guardado', { erro: err.message }); }).then(function () {
+      S.clubFetching = false;
+      // The last poll may still say it is running.
+      if (S.status) S.status.club_setup = null;
+      refreshInicio();
+      // Said again beside the button, where the eyes are.
+      var m = S.tab === 'inicio' && S.setupStep === wzIndex('clube') && $('#wzSaveMsg');
+      if (m && S.clubErr) { m.className = 'msg err'; m.textContent = S.clubErr; }
     });
   }
 
   function setupEvents() {
     var root = $('#inicio');
     ytEvents(root);
+    root.addEventListener('input', function (e) {
+      if (e.target.matches('[aria-invalid]')) {
+        e.target.removeAttribute('aria-invalid');
+        $all('#wzBody .wz-bad').forEach(function (x) { x.remove(); });
+      }
+      if (S.setupStep !== 'fim') refreshInicio();
+    });
     root.addEventListener('click', function (e) {
       var go = e.target.closest('[data-goto]');
       if (go) { e.preventDefault(); showTab(go.dataset.goto); return; }
@@ -3648,7 +3883,11 @@
         if (sv) sv.focus();
         return;
       }
-      if (w) { wzGo(w.dataset.wz); return; }
+      // Seguinte saves what is new on the step first.
+      if (w && w.matches('#wzNav .primary') && wzToSave()) { wzSave(w, WZ_ACT[WZ[S.setupStep].id]); return; }
+      if (w) { if (!wzLeave(+w.dataset.wz)) wzGo(w.dataset.wz); return; }
+      var on = e.target.closest('[data-act="phone-on"]');
+      if (on) { phoneOn(on); return; }
       var b = e.target.closest('[data-wz-act], [data-act="obs-pick"], [data-act="cam-copy"]'); if (!b) return;
       var act = b.dataset.wzAct || b.dataset.act, msg = $('#wzNavMsg');
       if (act === 'obs-setup') wzObs(b, '');
@@ -3675,7 +3914,7 @@
         if (pk) wzObs(b, pk.value);
       }
       if (act === 'chk') checkChannel();
-      if (act === 'lang' || act === 'club' || act === 'input') { wzSave(b, act); return; }
+      if (act === 'club') { wzSave(b, act); return; }
       if (act === 'yt-skip' || act === 'done') {
         b.disabled = true;
         var req = act === 'done' ? api('POST', '/api/setup/done', {}) : api('PUT', '/api/setup/steps/youtube', { state: 'skipped' });
@@ -3697,7 +3936,7 @@
     $('#setupAsk').addEventListener('click', function (e) {
       var b = e.target.closest('[data-act]'); if (!b) return;
       if (b.dataset.act === 'setup-go') { showTab('inicio'); return; }
-      busy(b, function () { return api('POST', '/api/setup/later', {}).then(setupSaid); }, ' ');
+      busy(b, function () { return api('POST', '/api/setup/later', {}).then(setupSaid).then(focusAfterBanner); }, ' ');
     });
   }
 

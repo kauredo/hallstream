@@ -28,7 +28,7 @@ A free tool for amateur clubs that stream their games. Hallstream reads the scor
    - Windows 10 or later: `Hallstream-X.Y.Z.zip`. Unzip it to a folder such as `C:\Hallstream` and open `Hallstream.exe`.
    - macOS 13 Ventura or later, Intel or Apple chip: `Hallstream-X.Y.Z-macos.dmg`. Drag Hallstream into Applications and open it from there. Its data goes in `~/Library/Application Support/Hallstream/dados`.
    - 64-bit Linux with BlueZ: `Hallstream-X.Y.Z-linux-x64.tar.gz`. Extract it and run `Hallstream/Hallstream`. The tray icon needs an AppIndicator (StatusNotifier) host, and message boxes need `zenity`.
-2. Install [OBS Studio](https://obsproject.com) 31 or later. Open Hallstream and the panel opens (in your browser on Linux).
+2. Install [OBS Studio](https://obsproject.com) 31 or later (32 or later on Windows if a phone camera comes in through DroidCam). Open Hallstream and the panel opens (in your browser on Linux).
 3. Follow the first-run steps in the panel. `READ-ME.txt` in each download has the full guide (`LEIA-ME.txt` in Portuguese).
 
 The Windows exes are unsigned, since SignPath declined the project, so Windows may warn about them. The Mac app is signed with a Developer ID and notarised by Apple.

@@ -55,7 +55,7 @@ FIRST TIME (AT HOME)
    - The panel asks if you want a desktop shortcut. Press "Create".
      There is also a button in Settings.
 3. Install OBS (version 31 or newer) and DroidCam on the PC and on the
-   tablet, and close OBS.
+   tablet, and close OBS. On Windows, DroidCam needs OBS 32 or newer.
 4. At the top of the panel you will see "First-time setup is missing".
    Press "Start". There are seven steps, one at a time: language, club,
    scoring (the console or a phone), OBS ("Set up OBS"), YouTube,
@@ -371,8 +371,9 @@ the club's channel.
 To move to another computer:
 1. On the old computer, press "Save backup" and take the .zip on a USB
    stick.
-2. On the new computer, install OBS 31 or newer and DroidCam. Unzip
-   Hallstream to C:\Hallstream.
+2. On the new computer, install OBS 31 or newer and DroidCam. On
+   Windows, DroidCam needs OBS 32 or newer. Unzip Hallstream to
+   C:\Hallstream.
 3. With Hallstream closed, unzip the backup: right-click the .zip,
    "Extract all", and type C:\Hallstream as the destination. Check that
    you end up with C:\Hallstream\dados, with everything you had.

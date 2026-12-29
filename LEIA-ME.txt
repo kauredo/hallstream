@@ -55,7 +55,8 @@ PRIMEIRA VEZ (EM CASA)
    - O painel pergunta se quer um atalho no ambiente de trabalho.
      Carregue em "Criar". Também há um botão em Definições.
 3. Instale o OBS (versão 31 ou mais recente) e o DroidCam no PC e no
-   tablet, e feche o OBS.
+   tablet, e feche o OBS. No Windows, o DroidCam precisa do OBS 32 ou
+   mais recente.
 4. No cimo do painel aparece "Falta a configuração inicial". Carregue
    em "Começar". São sete passos, um de cada vez: idioma, clube,
    marcação (a consola ou um telemóvel), OBS ("Configurar OBS"), YouTube,
@@ -372,7 +373,8 @@ Para passar para outro computador:
 1. No computador antigo, carregue em "Guardar cópia" e leve o .zip numa
    pen.
 2. No computador novo, instale o OBS 31 ou mais recente e o DroidCam.
-   Descomprima o Hallstream para C:\Hallstream.
+   No Windows, o DroidCam precisa do OBS 32 ou mais recente. Descomprima
+   o Hallstream para C:\Hallstream.
 3. Com o Hallstream fechado, descomprima a cópia: botão direito no .zip,
    "Extrair tudo", e escreva C:\Hallstream como destino. Confirme que fica
    C:\Hallstream\dados, com tudo o que tinha.

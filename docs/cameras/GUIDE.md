@@ -12,7 +12,7 @@ Pode ter até quatro câmaras. Cada uma pode ser:
 - **Uma câmara ligada ao PC**: uma webcam USB, ou uma câmara com saída HDMI ligada a uma placa de captura.
 - **Um telemóvel sem aplicação (VDO.Ninja)**: o telemóvel abre uma página no navegador e manda a imagem por lá.
 
-Instale o OBS 31 ou mais recente e, para o DroidCam, a aplicação no telemóvel e o plugin DroidCam OBS no PC (https://droidcam.app/obs/).
+Instale o OBS 31 ou mais recente e, para o DroidCam, a aplicação no telemóvel e o plugin DroidCam OBS no PC (https://droidcam.app/obs/). No Windows, o DroidCam precisa do OBS 32 ou mais recente.
 
 ## Escolher as câmaras
 

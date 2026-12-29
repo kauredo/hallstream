@@ -12,7 +12,7 @@ You can have up to four cameras. Each one can be:
 - **A camera plugged into the PC**: a USB webcam, or a camera with an HDMI output plugged into a capture card.
 - **A phone with no app (VDO.Ninja)**: the phone opens a page in its browser and sends the picture through it.
 
-Install OBS 31 or newer and, for DroidCam, the app on the phone and the DroidCam OBS plugin on the PC (https://droidcam.app/obs/).
+Install OBS 31 or newer and, for DroidCam, the app on the phone and the DroidCam OBS plugin on the PC (https://droidcam.app/obs/). On Windows, DroidCam needs OBS 32 or newer.
 
 ## Choosing the cameras
 

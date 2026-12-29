@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func TestPanelWizardNextSaves(t *testing.T) {
 	}
 	next := `document.querySelector("#wzNav .btn.primary")`
 	pick := func(sel, value string) string {
-		return `(function () { var el = document.querySelector("` + sel + `"); if (!el) return false; el.value = "` + value + `"; el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`
+		return `(function () { var el = document.querySelector("` + sel + `"); if (!el) return false; el.value = "` + value + `"; el.dispatchEvent(new Event("input", { bubbles: true })); return el.value === "` + value + `"; })()`
 	}
 	step := func(n string) string { return `document.querySelector('#wzSteps [data-wz="` + n + `"]')?.click(), ` }
 
@@ -77,6 +78,27 @@ func TestPanelWizardNextSaves(t *testing.T) {
 	want("said, beside the opponent", `document.activeElement?.id === "jName" && document.querySelector("#jMade")?.textContent.includes("Seniores") && !document.querySelector('[data-act="new-game"]')`)
 }
 
+// The language list is whole before the status arrives, or if it never does.
+func TestPanelWizardLanguagesNeedNoStatus(t *testing.T) {
+	parallelChromeTest(t)
+	s := newServerFiles(t, assets.FS)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/status" {
+			http.Error(w, "no status", http.StatusBadGateway)
+			return
+		}
+		s.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	tab := chrome(t)
+	if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/painel#inicio")); err != nil {
+		t.Fatal(err)
+	}
+	if err := until(tab, `!!document.querySelector('#wLang option[value="en"]') && document.querySelector("#wLang").value === "pt"`); err != nil {
+		t.Fatal("the other languages: ", err)
+	}
+}
+
 // Leaving a step by Anterior, a step mark or a tab saves it like Seguinte; a step that can't be saved keeps the volunteer there.
 func TestPanelWizardLeaveSaves(t *testing.T) {
 	// Not parallel: the language it saves is the whole program's.
@@ -98,7 +120,7 @@ func TestPanelWizardLeaveSaves(t *testing.T) {
 		return `(function () { var el = document.querySelector('` + sel + `'); if (!el) return false; el.click(); return true; })()`
 	}
 	fill := func(sel, value string) string {
-		return `(function () { var el = document.querySelector('` + sel + `'); if (!el) return false; el.value = "` + value + `"; el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`
+		return `(function () { var el = document.querySelector('` + sel + `'); if (!el) return false; el.value = "` + value + `"; el.dispatchEvent(new Event("input", { bubbles: true })); return el.value === "` + value + `"; })()`
 	}
 	mark := func(n string) string { return click(`#wzSteps [data-wz="` + n + `"]`) }
 	const back = `#wzNav .btn:not(.primary)`

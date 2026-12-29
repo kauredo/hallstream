@@ -55,6 +55,12 @@ func TestPanelFirstRun(t *testing.T) {
 
 	open("case=3&input=manual&lan=restart#caixa")
 	want("no code before the restart", `document.querySelector("#cxPhone")?.textContent.includes("Depois, o código QR está no separador Marcação.") && document.querySelectorAll("#cxPhone ol li").length === 3 && !document.querySelector("#cxPhone img")`)
+	want("the linked box is not passed off as the source", `!!document.querySelector("#cxStatus .dot.on") && document.querySelector("#cxStatus").textContent.includes("o resultado vem do telemóvel")`)
+
+	open("case=13#caixa")
+	want("a box in use says nothing of the sort", `!!document.querySelector("#cxStatus .dot.on") && !document.querySelector("#cxStatus").textContent.includes("Agora não é usada")`)
+	open("case=14&input=manual&demo=1#caixa")
+	want("nor does the demo, whose score is invented", `!!document.querySelector("#cxStatus .dot.wait") && !document.querySelector("#cxStatus").textContent.includes("Agora não é usada")`)
 
 	open("case=12&input=manual&lan=restart#definicoes")
 	want("Definições promises an address", `document.querySelector("#dPhoneNet")?.textContent.includes("Depois, o endereço está no separador Definições.") && document.querySelectorAll("#dPhoneNet ol li").length === 3`)
@@ -193,7 +199,44 @@ func TestPanelFirstRunSecondPass(t *testing.T) {
 	if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/painel?mock=1&case=5#inicio")); err != nil {
 		t.Fatal(err)
 	}
-	want("a new language", `!!document.querySelector("#wLang") && (window.addEventListener("beforeunload", (e) => sessionStorage.setItem("asked", e.defaultPrevented)), document.querySelector("#wLang").value = "en", document.querySelector("#wzNav .btn.primary").click(), true)`)
+	want("a new language", `!!document.querySelector("#wLang") && (window.addEventListener("beforeunload", (e) => sessionStorage.setItem("asked", e.defaultPrevented)), document.querySelector("#wLang").value = "en", document.querySelector("#wLang").value === "en" && (document.querySelector("#wzNav .btn.primary").click(), true))`)
 	time.Sleep(time.Second) // a poll that straddles the reload errors out
 	want("reloads without asking", `sessionStorage.getItem("asked") === "false"`)
+}
+
+// The scoring step's radio always has the source in use, so the step never says one is still to be chosen,
+// and like the language it is not done until it is confirmed.
+func TestPanelWizardScoringSourceIsChosen(t *testing.T) {
+	parallelChromeTest(t)
+	srv := httptest.NewServer(newServerFiles(t, assets.FS))
+	t.Cleanup(srv.Close)
+	tab := chrome(t) // after the server, so the panel's event stream ends before the server closes
+	if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/painel#inicio")); err != nil {
+		t.Fatal(err)
+	}
+	if err := until(tab, `(document.querySelector('#wzSteps [data-wz="2"]')?.click(), !!document.querySelector('input[name="wInput"][value="console"]:checked'))`); err != nil {
+		t.Fatal("the box is selected: ", err)
+	}
+	if err := until(tab, `document.querySelector("#wzHead .wz-why").textContent === "A caixa do marcador ainda não ligou a este computador."`); err != nil {
+		t.Fatal("says what is missing from the selected source: ", err)
+	}
+	if err := until(tab, `!!document.querySelector('#wzBody [data-goto="caixa"]')`); err != nil {
+		t.Fatal("and the way to fix it: ", err)
+	}
+	// The mock's box is connected and the step was never saved.
+	if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/painel?mock=1#inicio")); err != nil {
+		t.Fatal(err)
+	}
+	if err := until(tab, `(document.querySelector('#wzSteps [data-wz="2"]')?.click(), document.querySelector("#wzHead .wz-why")?.textContent === "Confirme de onde vem o resultado." && !!document.querySelector("#wzHead .st-todo"))`); err != nil {
+		t.Fatal("ready but not confirmed: ", err)
+	}
+	if err := until(tab, `!document.querySelector("#wzBody").textContent.includes("O passo fica feito quando a caixa ligar.")`); err != nil {
+		t.Fatal("no promise that an unsaved step finishes itself: ", err)
+	}
+	if err := until(tab, `(document.querySelector("#wzNav .btn.primary").click(), !!document.querySelector('#wzSteps [data-wz="2"].st-ok'))`); err != nil {
+		t.Fatal("done once confirmed: ", err)
+	}
+	if err := until(tab, `(document.querySelector('#wzSteps [data-wz="2"]').click(), document.querySelector("#wzBody").textContent.includes("O passo fica feito quando a caixa ligar."))`); err != nil {
+		t.Fatal("a saved step keeps the note: ", err)
+	}
 }

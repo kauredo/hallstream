@@ -592,7 +592,6 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"youtube":          s.ytStatus(isLoopback(r.RemoteAddr)),
 		"fpb":              map[string]any{"reachable": reachable, "cached_at": cached},
 		"club_setup":       s.progress(),
-		"langs":            i18n.Languages(),
 		"timezone":         s.zone().String(),
 		"update":           s.updateStatus(isLoopback(r.RemoteAddr)),
 		"update_check_ask": s.updateCheckAsk(isLoopback(r.RemoteAddr)),
@@ -714,7 +713,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 
 // words is /i18n.js: window.I18N, every string of the panel and the overlay
 // in settings.lang, with pt under it, so the pages have them before they draw,
-// and window.HS_TZ, the club's time zone.
+// window.HS_TZ, the club's time zone, and window.HS_LANGS, the languages shipped.
 func (s *Server) words(w http.ResponseWriter, r *http.Request) {
 	lang, b, err := i18n.WordsJSON()
 	if err != nil {
@@ -728,12 +727,15 @@ func (s *Server) words(w http.ResponseWriter, r *http.Request) {
 		asset = v.(*wordsAsset)
 	} else {
 		zone, _ := json.Marshal(zoneName)
+		langs, _ := json.Marshal(i18n.Languages())
 		// The club's time zone, for the dates and times the pages draw.
-		raw := make([]byte, 0, len(b)+len(zone)+32)
+		raw := make([]byte, 0, len(b)+len(zone)+len(langs)+64)
 		raw = append(raw, "window.I18N = "...)
 		raw = append(raw, b...)
 		raw = append(raw, ";\nwindow.HS_TZ = "...)
 		raw = append(raw, zone...)
+		raw = append(raw, ";\nwindow.HS_LANGS = "...)
+		raw = append(raw, langs...)
 		raw = append(raw, ";\n"...)
 		asset = &wordsAsset{
 			etag: makeETag(raw),
